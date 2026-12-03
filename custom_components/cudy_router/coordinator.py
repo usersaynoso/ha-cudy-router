@@ -46,15 +46,33 @@ class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Get the latest data from the router."""
+        options = dict(self.config_entry.options)
+        device_model = self.config_entry.data.get(CONF_MODEL, "default")
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
-                return await self.api.get_data(
-                    self.hass,
-                    self.config_entry.options,
-                    self.config_entry.data.get(CONF_MODEL, "default"),
+                return await self.hass.async_add_executor_job(
+                    self._collect_in_worker_thread, options, device_model
                 )
         except TimeoutError as err:
             raise UpdateFailed(f"Timeout communicating with router: {err}") from err
         except Exception as err:
             _LOGGER.error(err)
             raise UpdateFailed(f"Error communicating with router: {err}") from err
+
+    def _collect_in_worker_thread(self, options: dict[str, Any], device_model: str) -> dict[str, Any]:
+        """Fetch and parse all pages in a worker thread.
+
+        Parsing the router's HTML with BeautifulSoup takes 1-2 s per refresh on slower hosts; run on the
+        event loop, it stalls Home Assistant for that long. collect_router_data only needs
+        hass.async_add_executor_job, so it runs here on a private event loop with a stand-in that calls
+        the blocking functions directly.
+        """
+        return asyncio.run(self.api.get_data(_WorkerThreadHass(), options, device_model))
+
+
+class _WorkerThreadHass:
+    """Stand-in for hass inside the worker thread: runs blocking calls directly."""
+
+    async def async_add_executor_job(self, target: Any, *args: Any) -> Any:
+        """Run the blocking call in the current (worker) thread."""
+        return target(*args)
