@@ -67,3 +67,48 @@ def test_update_failure_is_reported_as_update_failed() -> None:
         assert "router said no" in str(err)
     else:
         raise AssertionError("UpdateFailed was not raised")
+
+
+def test_timed_out_refresh_blocks_the_next_one_until_it_finishes(monkeypatch) -> None:
+    """A refresh still running after a timeout must not run alongside the next refresh."""
+    import time
+
+    monkeypatch.setattr(coordinator_module, "REQUEST_TIMEOUT", 0.2)
+    state = {"active": 0, "peak": 0, "calls": 0}
+    guard = threading.Lock()
+
+    class _SlowApi:
+        async def get_data(self, hass, options, device_model):
+            with guard:
+                state["calls"] += 1
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+            try:
+                for _ in range(6):
+                    await hass.async_add_executor_job(time.sleep, 0.1)
+            finally:
+                with guard:
+                    state["active"] -= 1
+            return {"ok": True}
+
+    entry = SimpleNamespace(data={"host": "192.168.10.1"}, options={})
+    coordinator = coordinator_module.CudyRouterDataUpdateCoordinator(_ThreadedHass(), entry, _SlowApi())
+
+    async def run_updates():
+        messages = []
+        for _ in range(3):
+            try:
+                await coordinator._async_update_data()
+            except coordinator_module.UpdateFailed as err:
+                messages.append(str(err))
+        # Let the abandoned worker finish, then a fresh refresh must work again.
+        await asyncio.sleep(0.8)
+        monkeypatch.setattr(coordinator_module, "REQUEST_TIMEOUT", 5)
+        return messages, await coordinator._async_update_data()
+
+    messages, final = asyncio.run(run_updates())
+
+    assert state["peak"] == 1
+    assert messages[0].startswith("Timeout communicating with router")
+    assert any("still running" in message for message in messages[1:])
+    assert final == {"ok": True}

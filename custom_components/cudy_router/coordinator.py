@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from datetime import timedelta
 from typing import Any
 
@@ -23,6 +24,10 @@ _LOGGER = logging.getLogger(__name__)
 REQUEST_TIMEOUT = 90
 
 
+class _RefreshStillRunning(Exception):
+    """The previous refresh's worker thread has not finished yet."""
+
+
 class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Get the latest data from the router."""
 
@@ -34,6 +39,11 @@ class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.host: str = entry.data[CONF_HOST]
         self.api = api
         self.router_device_id: str | None = None
+        # A refresh that hits REQUEST_TIMEOUT keeps running in its worker thread
+        # (threads cannot be cancelled). This lock stops the next refresh from
+        # starting alongside it, so a hung router cannot pile up refreshes that
+        # share one login session.
+        self._collect_lock = threading.Lock()
         scan_interval = normalize_scan_interval(
             entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         )
@@ -55,6 +65,9 @@ class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
         except TimeoutError as err:
             raise UpdateFailed(f"Timeout communicating with router: {err}") from err
+        except _RefreshStillRunning as err:
+            _LOGGER.debug("Skipping refresh: the previous one is still running")
+            raise UpdateFailed("Previous refresh of the router is still running") from err
         except Exception as err:
             _LOGGER.error(err)
             raise UpdateFailed(f"Error communicating with router: {err}") from err
@@ -67,7 +80,12 @@ class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         hass.async_add_executor_job, so it runs here on a private event loop with a stand-in that calls
         the blocking functions directly.
         """
-        return asyncio.run(self.api.get_data(_WorkerThreadHass(), options, device_model))
+        if not self._collect_lock.acquire(blocking=False):
+            raise _RefreshStillRunning
+        try:
+            return asyncio.run(self.api.get_data(_WorkerThreadHass(), options, device_model))
+        finally:
+            self._collect_lock.release()
 
 
 class _WorkerThreadHass:
