@@ -50,7 +50,7 @@ from .device_tracking import (
 )
 from .features import supports_sms_feature
 from .model_names import resolve_model_name
-from .router import CudyRouter
+from .router import AUTH_FAILURE_NO_LOGIN_FORM, AUTH_FAILURE_UNREACHABLE, CudyRouter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,6 +94,27 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
         raise CannotConnect from err
 
     if not authenticated:
+        failure = getattr(router, "last_auth_failure", None)
+        if failure == AUTH_FAILURE_UNREACHABLE:
+            _LOGGER.warning(
+                "Could not reach the router at %s over HTTPS or HTTP. Check that "
+                "Home Assistant can reach that address from its own network",
+                host,
+            )
+            raise CannotConnect
+        if failure == AUTH_FAILURE_NO_LOGIN_FORM:
+            _LOGGER.warning(
+                "The router at %s answered, but no Cudy login page was found there "
+                "and the fallback login was refused. Check the address points at "
+                "the router's web interface",
+                host,
+            )
+        else:
+            _LOGGER.warning(
+                "The router at %s refused the login. Check the username and "
+                "password work in the router's own web page from another device",
+                host,
+            )
         raise InvalidAuth
 
     # Default title to "Cudy Router"

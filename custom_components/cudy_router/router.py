@@ -34,6 +34,9 @@ DEFAULT_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 0.35
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
 AUTH_COOKIE_NAMES = ("sysauth", "sysauth_http", "sysauth_https")
+AUTH_FAILURE_UNREACHABLE = "unreachable"
+AUTH_FAILURE_NO_LOGIN_FORM = "no_login_form"
+AUTH_FAILURE_REJECTED = "rejected"
 SLOW_REQUEST_LOG_SECONDS = 10.0
 REDACTED_QUERY_PARAMS = {"client", "cfg", "hostname", "mac", "macaddr"}
 
@@ -216,6 +219,10 @@ class CudyRouter:
         self.password = password
         self.device_model = device_model
         self._session: requests.Session | None = None
+        # Why the most recent authenticate() call failed, or None if it worked.
+        self.last_auth_failure: str | None = None
+        self._auth_reached_router = False
+        self._auth_found_login_form = False
         # Determine base URL - always use https if no scheme provided
         if host.startswith("https://"):
             self.base_url = host.rstrip("/")
@@ -315,6 +322,7 @@ class CudyRouter:
                 log_if_slow("error")
                 return None
 
+            self._auth_reached_router = True
             if response.status_code == 403 and reauth_on_403 and attempt < retries:
                 if self.authenticate():
                     continue
@@ -429,7 +437,7 @@ class CudyRouter:
 
         session = self._get_session()
         try:
-            return session.request(
+            response = session.request(
                 method=method,
                 url=url,
                 timeout=timeout,
@@ -437,6 +445,8 @@ class CudyRouter:
                 data=data,
                 allow_redirects=allow_redirects,
             )
+            self._auth_reached_router = True
+            return response
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as err:
             if not silent:
                 _LOGGER.debug("Fallback HTTP %s %s failed: %s", method, url, err)
@@ -514,6 +524,7 @@ class CudyRouter:
                 if form is None:
                     continue
 
+                self._auth_found_login_form = True
                 page_url = getattr(response, "url", url)
                 action = form.get("action") or ""
                 action_url = urllib.parse.urljoin(page_url, action or page_url)
@@ -754,6 +765,7 @@ class CudyRouter:
                     data=body,
                     allow_redirects=False,
                 )
+                self._auth_reached_router = True
             if response and (response.ok or response.status_code == 302):
                 if self._extract_session_auth_cookie(response):
                     return True
@@ -869,7 +881,24 @@ class CudyRouter:
         if self._session:
             self._session.cookies.clear()
         self.auth_cookie = None
+        self.last_auth_failure = None
+        self._auth_reached_router = False
+        self._auth_found_login_form = False
 
+        if self._authenticate_any():
+            return True
+
+        if not self._auth_reached_router:
+            self.last_auth_failure = AUTH_FAILURE_UNREACHABLE
+        elif not self._auth_found_login_form:
+            self.last_auth_failure = AUTH_FAILURE_NO_LOGIN_FORM
+        else:
+            self.last_auth_failure = AUTH_FAILURE_REJECTED
+        _LOGGER.debug("Authentication failed: %s", self.last_auth_failure)
+        return False
+
+    def _authenticate_any(self) -> bool:
+        """Try each supported login method, newest first."""
         # Try nonce+RSA-OAEP auth first (newer LuCI firmware, e.g. WR3000S 2.5.30+)
         if self._authenticate_nonce_rsa():
             return True

@@ -479,3 +479,106 @@ def test_authenticate_logs_in_to_a_wr3600h_challenge_login_page(monkeypatch) -> 
     assert submitted["luci_username"] == ["admin"]
     assert submitted["luci_password"][0] not in ("", "demo")
     assert router.auth_cookie == "cookie-value"
+
+
+class _ScriptedSession:
+    """Session double that answers through the router's real request plumbing."""
+
+    def __init__(self, handler) -> None:
+        self.cookies = _requests_cookie_jar()
+        self.verify = False
+        self._handler = handler
+
+    def request(self, **kwargs):
+        return self._handler(kwargs["method"], kwargs["url"], kwargs)
+
+    def post(self, url, **kwargs):
+        return self._handler("POST", url, kwargs)
+
+
+def _no_wait(monkeypatch) -> None:
+    monkeypatch.setattr(router_module.time, "sleep", lambda _seconds: None)
+
+
+def test_authenticate_reports_unreachable_router_separately_from_bad_password(monkeypatch) -> None:
+    """No HTTP answer at all must not be reported as wrong credentials (issue #49)."""
+    _no_wait(monkeypatch)
+    router = router_module.CudyRouter(None, "192.168.10.1", "admin", "demo")
+
+    def refuse(method, url, kwargs):
+        raise router_module.requests.exceptions.ConnectionError("No route to host")
+
+    session = _ScriptedSession(refuse)
+    monkeypatch.setattr(router, "_get_session", lambda: session)
+
+    assert router.authenticate() is False
+    assert router.last_auth_failure == router_module.AUTH_FAILURE_UNREACHABLE
+
+
+def test_authenticate_reports_rejected_login_when_router_shows_login_form(monkeypatch) -> None:
+    """A router that serves its login page but refuses the password is a credential failure."""
+    _no_wait(monkeypatch)
+    router = router_module.CudyRouter(None, "http://192.168.10.1", "admin", "wrong")
+
+    login_html = """
+    <html><body>
+      <form method="post" action="/cgi-bin/luci/">
+        <input type="hidden" name="token" value="page-token" />
+        <input type="hidden" name="salt" value="page-salt" />
+        <input type="hidden" name="luci_password" value="" />
+        <input type="password" id="luci_password2" />
+      </form>
+    </body></html>
+    """
+
+    def answer(method, url, kwargs):
+        if method == "POST" and url.endswith("/cgi-bin/luci/admin/login"):
+            return _response("not found", status_code=404, url=url)
+        return _response(login_html, status_code=200, url=url)
+
+    session = _ScriptedSession(answer)
+    monkeypatch.setattr(router, "_get_session", lambda: session)
+
+    assert router.authenticate() is False
+    assert router.last_auth_failure == router_module.AUTH_FAILURE_REJECTED
+
+
+def test_authenticate_reports_missing_login_form_when_router_answers_something_else(monkeypatch) -> None:
+    """A reachable host with no Cudy login page is reported distinctly for diagnostics."""
+    _no_wait(monkeypatch)
+    router = router_module.CudyRouter(None, "http://192.168.10.1", "admin", "demo")
+
+    def answer(method, url, kwargs):
+        return _response("<html><body>Some other device</body></html>", status_code=200, url=url)
+
+    session = _ScriptedSession(answer)
+    monkeypatch.setattr(router, "_get_session", lambda: session)
+
+    assert router.authenticate() is False
+    assert router.last_auth_failure == router_module.AUTH_FAILURE_NO_LOGIN_FORM
+
+
+def test_authenticate_clears_failure_reason_after_success(monkeypatch) -> None:
+    """A later successful login should not leave a stale failure reason behind."""
+    router = router_module.CudyRouter(None, "http://192.168.10.1", "admin", "demo")
+    router.last_auth_failure = router_module.AUTH_FAILURE_UNREACHABLE
+    monkeypatch.setattr(router, "_authenticate_any", lambda: True)
+
+    assert router.authenticate() is True
+    assert router.last_auth_failure is None
+
+
+def test_setup_and_config_flow_treat_unreachable_router_as_connection_failure() -> None:
+    """Setup retries and the config flow says 'cannot connect' when the router never answers."""
+    from pathlib import Path
+
+    package = Path(__file__).resolve().parents[1] / "custom_components" / "cudy_router"
+    init_source = (package / "__init__.py").read_text(encoding="utf-8")
+    flow_source = (package / "config_flow.py").read_text(encoding="utf-8")
+
+    unreachable_branch = init_source.split("AUTH_FAILURE_UNREACHABLE:", 1)[1]
+    assert unreachable_branch.index("raise ConfigEntryNotReady") < unreachable_branch.index(
+        "raise ConfigEntryAuthFailed"
+    )
+    flow_branch = flow_source.split("if failure == AUTH_FAILURE_UNREACHABLE:", 1)[1]
+    assert flow_branch.index("raise CannotConnect") < flow_branch.index("raise InvalidAuth")

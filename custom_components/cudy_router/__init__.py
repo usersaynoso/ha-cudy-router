@@ -55,7 +55,7 @@ from .device_tracking import (
     tracker_allowed_macs,
 )
 from .model_names import resolve_model_name
-from .router import CudyRouter
+from .router import AUTH_FAILURE_UNREACHABLE, CudyRouter
 from .sms import (
     SMS_FOLDERS,
     SmsReceivedTracker,
@@ -227,6 +227,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: CudyRouterConfigEntry) -
         ) from err
 
     if not authenticated:
+        if getattr(api, "last_auth_failure", None) == AUTH_FAILURE_UNREACHABLE:
+            # No HTTP answer at all is a network problem, not a bad password:
+            # let Home Assistant retry instead of demanding new credentials.
+            raise ConfigEntryNotReady(
+                f"Unable to reach router at {data[CONF_HOST]}"
+            )
         raise ConfigEntryAuthFailed("Invalid authentication credentials")
 
     coordinator = CudyRouterDataUpdateCoordinator(hass, entry, api)
