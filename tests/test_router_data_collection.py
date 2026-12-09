@@ -388,6 +388,28 @@ def test_collect_router_data_keeps_wisp_and_modem_data_separate(monkeypatch) -> 
     assert data[const.MODULE_WISP]["protocol"]["value"] == "DHCP"
 
 
+def test_collect_re1800_device_list_and_status(monkeypatch) -> None:
+    """The repeater's device list and its status page should agree."""
+    monkeypatch.setattr(
+        router_data, "existing_feature", lambda model, module: module == const.MODULE_DEVICES
+    )
+    devlist = "admin/network/devices/devlist?detail=1"
+    status = "admin/network/devices/status?detail=1"
+    router = _FakeRouter({
+        devlist: _fixture_text("devices", "re1800_devlist.html"),
+        status: '<table><thead><tr><th></th><th>Devices</th><th>1</th></tr></thead></table>',
+    })
+
+    data = asyncio.run(router_data.collect_router_data(router, _FakeHass(), {}, "RE1800"))
+
+    paths = [path for path, _ in router.requests]
+    assert devlist in paths and status in paths
+    clients = data[const.MODULE_DEVICES]
+    assert clients["device_count"]["value"] == 1
+    assert clients["total_clients"]["value"] == 1
+    assert clients["top_downloader_speed"]["value"] == 0.0
+
+
 def test_collect_router_data_adds_br_lan_arp_count(monkeypatch) -> None:
     """Device data should include the br-lan ARP count from the system ARP page."""
     monkeypatch.setattr(

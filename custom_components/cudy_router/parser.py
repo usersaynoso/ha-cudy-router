@@ -105,6 +105,9 @@ def _device_row_from_modern_columns(columns: list[Any]) -> dict[str, Any] | None
     """Parse a newer Cudy connected-device table layout."""
     if len(columns) < 6:
         return None
+    # The RE1800 places IP/MAC in column four. The legacy pass already read it.
+    if columns[3].select_one("div[id$='-ipmac'] p.visible-xs") is not None:
+        return None
 
     host_parts = _clean_cell_strings(columns[1])
     ip_mac_parts = _clean_cell_strings(columns[4])
@@ -262,6 +265,8 @@ def get_all_devices(input_html: str) -> dict[str, Any]:
                         connection_type = hostname_parts[1] if len(hostname_parts) > 1 else None
                 elif div_id.endswith("hostname"):
                     hostname = content
+                elif div_id.endswith("-iface"):
+                    connection_type = content
                 elif div_id.endswith("signal"):
                     signal = content
                 elif div_id.endswith("online"):
@@ -487,14 +492,13 @@ def parse_devices(
         SECTION_DEVICE_LIST: devices,
     }
     if devices:
-        top_download_device = max(devices, key=lambda item: item.get("down_speed"))
-        data["top_downloader_speed"] = {"value": top_download_device.get("down_speed")}
-        data["top_downloader_mac"] = {"value": top_download_device.get("mac")}
-        data["top_downloader_hostname"] = {"value": top_download_device.get("hostname")}
-        top_upload_device = max(devices, key=lambda item: item.get("up_speed"))
-        data["top_uploader_speed"] = {"value": top_upload_device.get("up_speed")}
-        data["top_uploader_mac"] = {"value": top_upload_device.get("mac")}
-        data["top_uploader_hostname"] = {"value": top_upload_device.get("hostname")}
+        for rate, prefix in (("down_speed", "top_downloader"), ("up_speed", "top_uploader")):
+            measured = [device for device in devices if device.get(rate) is not None]
+            if measured:
+                fastest = max(measured, key=lambda device: device[rate])
+                data[f"{prefix}_speed"] = {"value": fastest[rate]}
+                data[f"{prefix}_mac"] = {"value": fastest.get("mac")}
+                data[f"{prefix}_hostname"] = {"value": fastest.get("hostname")}
 
         data[SECTION_DETAILED] = {}
         device_list = configured_device_values(device_list_value)

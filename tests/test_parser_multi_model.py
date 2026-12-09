@@ -20,6 +20,27 @@ sensor_descriptions = load_cudy_module("sensor_descriptions")
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
+def test_re1800_six_column_clients_are_counted_once() -> None:
+    html = _fixture_text("devices", "re1800_devlist.html")
+    parsed = parser.parse_devices(html, None)
+    assert parsed["device_count"]["value"] == 1
+    assert parsed[const.SECTION_DEVICE_LIST][0]["connection_type"] == "5G WiFi"
+    assert parsed["top_uploader_speed"]["value"] == 1.0
+    assert parsed["top_downloader_speed"]["value"] == 0.0
+
+
+def test_client_rankings_ignore_only_missing_rates(monkeypatch) -> None:
+    devices = [
+        {"mac": "first", "up_speed": None, "down_speed": 0.0},
+        {"mac": "second", "up_speed": None, "down_speed": None},
+    ]
+    monkeypatch.setattr(parser, "get_all_devices", lambda html: devices)
+    parsed = parser.parse_devices("", None)
+    assert parsed["device_count"]["value"] == 2
+    assert parsed["top_downloader_mac"]["value"] == "first"
+    assert "top_uploader_mac" not in parsed
+
+
 def _fixture_text(*parts: str) -> str:
     return (FIXTURES.joinpath(*parts)).read_text(encoding="utf-8")
 

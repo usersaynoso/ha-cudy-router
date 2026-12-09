@@ -86,12 +86,14 @@ def test_stale_mesh_cleanup_removes_only_missing_mesh_entities() -> None:
             "switch.mesh_old": SimpleNamespace(
                 entity_id="switch.mesh_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="switch",
                 unique_id="entry-1-mesh-AA:BB:CC:DD:EE:10-led",
             ),
             "switch.mesh_current": SimpleNamespace(
                 entity_id="switch.mesh_current",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="switch",
                 unique_id="entry-1-mesh-AA:BB:CC:DD:EE:11-led",
             ),
@@ -156,18 +158,21 @@ def test_stale_client_cleanup_removes_only_missing_client_entities() -> None:
             "sensor.client_old": SimpleNamespace(
                 entity_id="sensor.client_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="sensor",
                 unique_id="entry-1-device-aabbccddee10-ip",
             ),
             "sensor.client_current": SimpleNamespace(
                 entity_id="sensor.client_current",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="sensor",
                 unique_id="entry-1-device-aabbccddee11-ip",
             ),
             "sensor.legacy_manual": SimpleNamespace(
                 entity_id="sensor.legacy_manual",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="sensor",
                 unique_id="entry-1-Living-Room-mac",
             ),
@@ -219,12 +224,14 @@ def test_stale_client_cleanup_keeps_shared_client_device_when_tracker_entity_rem
             "sensor.client_shared": SimpleNamespace(
                 entity_id="sensor.client_shared",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="sensor",
                 unique_id="entry-1-device-aabbccddee11-ip",
             ),
             "device_tracker.client_shared": SimpleNamespace(
                 entity_id="device_tracker.client_shared",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="entry-1-device-aabbccddee11",
             ),
@@ -259,18 +266,21 @@ def test_cleanup_stale_client_switch_entities_prunes_missing_feature_switches() 
             "switch.client_internet": SimpleNamespace(
                 entity_id="switch.client_internet",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="switch",
                 unique_id="entry-1-device-aabbccddee42-internet",
             ),
             "switch.client_dnsfilter": SimpleNamespace(
                 entity_id="switch.client_dnsfilter",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="switch",
                 unique_id="entry-1-device-aabbccddee42-dnsfilter",
             ),
             "switch.router_vpn": SimpleNamespace(
                 entity_id="switch.router_vpn",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="switch",
                 unique_id="entry-1-vpn_settings-enabled",
             ),
@@ -318,6 +328,7 @@ def test_stale_client_cleanup_falls_back_to_entity_id_when_domain_is_missing() -
             "sensor.client_old": SimpleNamespace(
                 entity_id="sensor.client_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain=None,
                 unique_id="entry-1-device-aabbccddee10-ip",
             ),
@@ -369,12 +380,14 @@ def test_stale_client_cleanup_removes_device_after_sensor_and_switch_pruning() -
             "sensor.client_old": SimpleNamespace(
                 entity_id="sensor.client_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain=None,
                 unique_id="entry-1-device-aabbccddee10-ip",
             ),
             "switch.client_old": SimpleNamespace(
                 entity_id="switch.client_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain=None,
                 unique_id="entry-1-device-aabbccddee10-internet",
             ),
@@ -429,6 +442,7 @@ def test_known_client_devices_collect_names_and_switch_features() -> None:
             "switch.client_internet": SimpleNamespace(
                 entity_id="switch.client_internet",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain=None,
                 unique_id="entry-1-device-aabbccddee42-internet",
                 device_id="client_1",
@@ -438,6 +452,7 @@ def test_known_client_devices_collect_names_and_switch_features() -> None:
             "device_tracker.client_tracker": SimpleNamespace(
                 entity_id="device_tracker.client_tracker",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain=None,
                 unique_id="entry-1-device-aabbccddee42",
                 device_id="client_1",
@@ -473,6 +488,7 @@ def test_known_client_devices_ignore_non_client_domains_with_mac_like_unique_ids
             "select.not_a_client": SimpleNamespace(
                 entity_id="select.not_a_client",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="select",
                 unique_id="entry-1-device-aabbccddee42-mode",
                 device_id=None,
@@ -510,6 +526,7 @@ def test_known_tracker_clients_reads_tracker_entities_from_registries() -> None:
             "device_tracker.client_tracker": SimpleNamespace(
                 entity_id="device_tracker.client_tracker",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="entry-1-device-aabbccddee42",
                 device_id="client_tracker",
@@ -552,6 +569,7 @@ def test_known_tracker_clients_reads_legacy_mac_unique_ids() -> None:
             "device_tracker.legacy_tracker": SimpleNamespace(
                 entity_id="device_tracker.legacy_tracker",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="AA:BB:CC:DD:EE:99",
                 device_id="legacy_tracker",
@@ -593,6 +611,7 @@ def test_async_ensure_client_entity_device_links_legacy_tracker_entries() -> Non
             "device_tracker.client_tracker": SimpleNamespace(
                 entity_id="device_tracker.client_tracker",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="AA:BB:CC:DD:EE:42",
                 device_id=None,
@@ -694,6 +713,7 @@ def test_stale_tracker_cleanup_removes_only_disallowed_tracker_entities() -> Non
             "device_tracker.client_old": SimpleNamespace(
                 entity_id="device_tracker.client_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="entry-1-device-aabbccddee10",
                 device_id="client_old",
@@ -701,6 +721,7 @@ def test_stale_tracker_cleanup_removes_only_disallowed_tracker_entities() -> Non
             "device_tracker.client_selected": SimpleNamespace(
                 entity_id="device_tracker.client_selected",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="entry-1-device-aabbccddee11",
                 device_id="client_selected",
@@ -708,6 +729,7 @@ def test_stale_tracker_cleanup_removes_only_disallowed_tracker_entities() -> Non
             "sensor.client_selected": SimpleNamespace(
                 entity_id="sensor.client_selected",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="sensor",
                 unique_id="entry-1-device-aabbccddee11-ip",
                 device_id="client_selected",
@@ -746,6 +768,7 @@ def test_stale_tracker_cleanup_removes_legacy_mac_unique_id_entities() -> None:
             "device_tracker.legacy_old": SimpleNamespace(
                 entity_id="device_tracker.legacy_old",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="AA:BB:CC:DD:EE:10",
                 device_id=None,
@@ -753,6 +776,7 @@ def test_stale_tracker_cleanup_removes_legacy_mac_unique_id_entities() -> None:
             "device_tracker.legacy_keep": SimpleNamespace(
                 entity_id="device_tracker.legacy_keep",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="AA:BB:CC:DD:EE:11",
                 device_id=None,
@@ -790,6 +814,7 @@ def test_stale_tracker_cleanup_prunes_noncanonical_duplicates_for_allowed_macs()
             "device_tracker.client_current": SimpleNamespace(
                 entity_id="device_tracker.client_current",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="AA:BB:CC:DD:EE:11",
                 device_id=None,
@@ -797,6 +822,7 @@ def test_stale_tracker_cleanup_prunes_noncanonical_duplicates_for_allowed_macs()
             "device_tracker.client_duplicate": SimpleNamespace(
                 entity_id="device_tracker.client_duplicate",
                 platform="cudy_router",
+                config_entry_id="entry-1",
                 domain="device_tracker",
                 unique_id="entry-1-device-aabbccddee11",
                 device_id=None,

@@ -59,6 +59,22 @@ def _entity_domain(entry: Any) -> str | None:
     return None
 
 
+def _own_registry_entries(entity_registry: Any, config_entry: Any) -> list[Any]:
+    """Return this integration's entity registry entries owned by one config entry.
+
+    Legacy tracker unique IDs are bare MAC addresses with no entry prefix, so a
+    unique ID alone cannot tell two Cudy entries apart. Filtering on the owning
+    config entry stops one router's cleanup from removing another router's
+    entities.
+    """
+    return [
+        entry
+        for entry in list(entity_registry.entities.values())
+        if entry.platform == DOMAIN
+        and getattr(entry, "config_entry_id", None) == config_entry.entry_id
+    ]
+
+
 def router_display_name(config_entry: Any, data: dict[str, Any] | None) -> str:
     """Return the best available Home Assistant device name for the main router."""
     mesh_name = _clean_text((data or {}).get(MODULE_MESH, {}).get("main_router_name"))
@@ -253,8 +269,8 @@ def async_cleanup_stale_mesh_entities(
         for mesh_mac in active_mesh_macs
     }
 
-    for entry in list(entity_registry.entities.values()):
-        if entry.platform != DOMAIN or _entity_domain(entry) != entity_domain:
+    for entry in _own_registry_entries(entity_registry, config_entry):
+        if _entity_domain(entry) != entity_domain:
             continue
         if not entry.unique_id.startswith(prefix):
             continue
@@ -292,8 +308,8 @@ def async_cleanup_stale_client_switch_entities(
         if normalize_mac(mac_address) and feature_key
     }
 
-    for entry in list(entity_registry.entities.values()):
-        if entry.platform != DOMAIN or _entity_domain(entry) != "switch":
+    for entry in _own_registry_entries(entity_registry, config_entry):
+        if _entity_domain(entry) != "switch":
             continue
 
         unique_id = getattr(entry, "unique_id", "") or ""
@@ -328,9 +344,8 @@ def async_cleanup_stale_tracker_entities(
     }
     canonical_tracker_macs = {
         normalized_mac
-        for entry in list(entity_registry.entities.values())
-        if entry.platform == DOMAIN
-        and _entity_domain(entry) == entity_domain
+        for entry in _own_registry_entries(entity_registry, config_entry)
+        if _entity_domain(entry) == entity_domain
         and (
             normalized_mac := _normalized_client_mac_from_unique_id(
                 prefix,
@@ -341,8 +356,8 @@ def async_cleanup_stale_tracker_entities(
         and _uses_tracker_mac_unique_id(getattr(entry, "unique_id", "") or "")
     }
 
-    for entry in list(entity_registry.entities.values()):
-        if entry.platform != DOMAIN or _entity_domain(entry) != entity_domain:
+    for entry in _own_registry_entries(entity_registry, config_entry):
+        if _entity_domain(entry) != entity_domain:
             continue
         normalized_mac = _normalized_client_mac_from_unique_id(
             prefix,
@@ -362,9 +377,8 @@ def async_cleanup_stale_tracker_entities(
 
     remaining_client_macs = {
         normalized_mac
-        for entry in list(entity_registry.entities.values())
-        if entry.platform == DOMAIN
-        and _entity_domain(entry) in _CLIENT_ENTITY_DOMAINS
+        for entry in _own_registry_entries(entity_registry, config_entry)
+        if _entity_domain(entry) in _CLIENT_ENTITY_DOMAINS
         and (
             normalized_mac := _normalized_client_mac_from_unique_id(
                 prefix,
@@ -407,9 +421,7 @@ def known_client_devices(
     prefix = f"{config_entry.entry_id}-device-"
     known_clients: dict[str, dict[str, Any]] = {}
 
-    for entry in list(entity_registry.entities.values()):
-        if entry.platform != DOMAIN:
-            continue
+    for entry in _own_registry_entries(entity_registry, config_entry):
         entry_domain = _entity_domain(entry)
         allowed_domains = entity_domains or _CLIENT_ENTITY_DOMAINS
         if entry_domain not in allowed_domains:
@@ -551,8 +563,8 @@ def _async_cleanup_stale_client_entities(
     prefix = f"{config_entry.entry_id}-device-"
     kept_normalized_macs = {normalize_mac(mac) for mac in kept_client_macs if normalize_mac(mac)}
 
-    for entry in list(entity_registry.entities.values()):
-        if entry.platform != DOMAIN or _entity_domain(entry) != entity_domain:
+    for entry in _own_registry_entries(entity_registry, config_entry):
+        if _entity_domain(entry) != entity_domain:
             continue
         normalized_mac = _normalized_client_mac_from_unique_id(
             prefix,
@@ -566,9 +578,8 @@ def _async_cleanup_stale_client_entities(
 
     remaining_client_macs = {
         normalized_mac
-        for entry in list(entity_registry.entities.values())
-        if entry.platform == DOMAIN
-        and _entity_domain(entry) in _CLIENT_ENTITY_DOMAINS
+        for entry in _own_registry_entries(entity_registry, config_entry)
+        if _entity_domain(entry) in _CLIENT_ENTITY_DOMAINS
         and (
             normalized_mac := _normalized_client_mac_from_unique_id(
                 prefix,
