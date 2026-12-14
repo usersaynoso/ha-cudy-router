@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, normalize_scan_interval
-from .router import CudyRouter
+from .router import CertificateMismatchError, CudyRouter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,6 +68,9 @@ class CudyRouterDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except _RefreshStillRunning as err:
             _LOGGER.debug("Skipping refresh: the previous one is still running")
             raise UpdateFailed("Previous refresh of the router is still running") from err
+        except CertificateMismatchError as err:
+            # The router logged the details once already; do not repeat them every refresh.
+            raise UpdateFailed(str(err)) from err
         except Exception as err:
             _LOGGER.error(err)
             raise UpdateFailed(f"Error communicating with router: {err}") from err

@@ -32,8 +32,10 @@ from .const import (
     MODULE_SMS,
     OPTIONS_AUTO_ADD_CONNECTED_DEVICES,
     OPTIONS_AUTO_ADD_DEVICE_TRACKERS,
+    OPTIONS_CERTIFICATE_FINGERPRINT,
     OPTIONS_DEVICELIST,
     OPTIONS_SHOW_SMS_PANEL_IN_SIDEBAR,
+    OPTIONS_STRICT_HTTPS,
     OPTIONS_TRACK_GUEST_NETWORK,
     OPTIONS_TRACKED_DEVICE_MACS,
     SECTION_DEVICE_LIST,
@@ -50,15 +52,28 @@ from .device_tracking import (
 )
 from .features import supports_sms_feature
 from .model_names import resolve_model_name
-from .router import AUTH_FAILURE_NO_LOGIN_FORM, AUTH_FAILURE_UNREACHABLE, CudyRouter
+from .router import (
+    AUTH_FAILURE_CERTIFICATE,
+    AUTH_FAILURE_NO_LOGIN_FORM,
+    AUTH_FAILURE_UNREACHABLE,
+    CudyRouter,
+    fetch_certificate_fingerprint,
+    normalize_certificate_fingerprint,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+SECURITY_OPTION_KEYS = (OPTIONS_STRICT_HTTPS, OPTIONS_CERTIFICATE_FINGERPRINT)
+# Shown in the mismatch error when the router's certificate could not be read at all.
+UNKNOWN_FINGERPRINT = "-"
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST, default="192.168.10.1"): str,
         vol.Required(CONF_USERNAME, default="admin"): str,
         vol.Required(CONF_PASSWORD): str,
+        vol.Optional(OPTIONS_STRICT_HTTPS, default=False): bool,
+        vol.Optional(OPTIONS_CERTIFICATE_FINGERPRINT): str,
     }
 )
 
@@ -71,13 +86,68 @@ def _normalize_host(host: str) -> str:
     return host.rstrip("/")
 
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
+def security_options_from_input(
+    user_input: dict[str, Any],
+    *,
+    default_strict_https: bool = False,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Return the strict HTTPS and fingerprint options from a form, plus any field errors.
+
+    Home Assistant leaves an emptied optional text box out of the submitted form, so a
+    missing fingerprint means "no pin" rather than "keep the old one".
+    """
+    errors: dict[str, str] = {}
+    fingerprint = ""
+    try:
+        fingerprint = normalize_certificate_fingerprint(user_input.get(OPTIONS_CERTIFICATE_FINGERPRINT)) or ""
+    except ValueError:
+        errors[OPTIONS_CERTIFICATE_FINGERPRINT] = "invalid_fingerprint"
+    return (
+        {
+            OPTIONS_STRICT_HTTPS: bool(user_input.get(OPTIONS_STRICT_HTTPS, default_strict_https)),
+            OPTIONS_CERTIFICATE_FINGERPRINT: fingerprint,
+        },
+        errors,
+    )
+
+
+def entry_security_options(entry: ConfigEntry) -> dict[str, Any]:
+    """Return the connection security options saved on a config entry."""
+    return {
+        OPTIONS_STRICT_HTTPS: bool(entry.options.get(OPTIONS_STRICT_HTTPS, False)),
+        OPTIONS_CERTIFICATE_FINGERPRINT: entry.options.get(OPTIONS_CERTIFICATE_FINGERPRINT) or "",
+    }
+
+
+def _security_error(err: HomeAssistantError) -> tuple[str, dict[str, str]]:
+    """Map a connection-security failure to a form error and its placeholders."""
+    if isinstance(err, CertificateMismatch):
+        return "certificate_mismatch", {"presented_fingerprint": err.presented_fingerprint or UNKNOWN_FINGERPRINT}
+    return "strict_https_unreachable", {}
+
+
+async def validate_input(
+    hass: HomeAssistant,
+    data: dict[str, Any],
+    security: dict[str, Any] | None = None,
+) -> dict[str, str]:
     """Validate the user input allows us to connect.
 
-    Data has the keys from STEP_USER_DATA_SCHEMA with values provided by the user.
+    Data has the keys from STEP_USER_DATA_SCHEMA with values provided by the user. Security holds the
+    strict HTTPS and certificate fingerprint options to connect with; without it the router is
+    reached the way earlier releases did.
     """
+    security = security or {}
+    strict_https = bool(security.get(OPTIONS_STRICT_HTTPS, False))
     host = _normalize_host(data[CONF_HOST])
-    router = CudyRouter(hass, host, data[CONF_USERNAME], data[CONF_PASSWORD])
+    router = CudyRouter(
+        hass,
+        host,
+        data[CONF_USERNAME],
+        data[CONF_PASSWORD],
+        strict_https=strict_https,
+        certificate_fingerprint=security.get(OPTIONS_CERTIFICATE_FINGERPRINT) or None,
+    )
 
     try:
         device_model: str = await hass.async_add_executor_job(router.get_model)
@@ -95,6 +165,18 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
 
     if not authenticated:
         failure = getattr(router, "last_auth_failure", None)
+        if failure == AUTH_FAILURE_CERTIFICATE:
+            presented = router.presented_certificate_fingerprint or await hass.async_add_executor_job(
+                fetch_certificate_fingerprint, router.base_url
+            )
+            raise CertificateMismatch(presented)
+        if failure == AUTH_FAILURE_UNREACHABLE and strict_https:
+            _LOGGER.warning(
+                "Could not reach the router at %s over HTTPS, and strict HTTPS stops the "
+                "integration trying plain HTTP. Check HTTPS is turned on in the router's web interface",
+                router.base_url,
+            )
+            raise StrictHttpsUnreachable
         if failure == AUTH_FAILURE_UNREACHABLE:
             _LOGGER.warning(
                 "Could not reach the router at %s over HTTPS or HTTP. Check that "
@@ -153,29 +235,39 @@ class CudyRouterConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle the initial step."""
         errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"presented_fingerprint": UNKNOWN_FINGERPRINT}
 
         if user_input is not None:
-            try:
-                info = await validate_input(self.hass, user_input)
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except InvalidAuth:
-                errors["base"] = "invalid_auth"
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-            else:
-                user_input[CONF_HOST] = info["host"]
+            security, errors = security_options_from_input(user_input)
+            info: dict[str, str] | None = None
+            if not errors:
+                try:
+                    info = await validate_input(self.hass, user_input, security)
+                except (CertificateMismatch, StrictHttpsUnreachable) as err:
+                    errors["base"], extra = _security_error(err)
+                    placeholders.update(extra)
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except InvalidAuth:
+                    errors["base"] = "invalid_auth"
+                except Exception:
+                    _LOGGER.exception("Unexpected exception")
+                    errors["base"] = "unknown"
+            if info is not None:
+                # The security settings live in options so the options flow can change them.
+                entry_data = {key: value for key, value in user_input.items() if key not in SECURITY_OPTION_KEYS}
+                entry_data[CONF_HOST] = info["host"]
                 await self.async_set_unique_id(info["host"])
                 self._abort_if_unique_id_configured()
-                user_input[CONF_MODEL] = info["device_model"]
+                entry_data[CONF_MODEL] = info["device_model"]
                 return self.async_create_entry(
                     title=info["title"],
-                    data=user_input,
+                    data=entry_data,
                     options={
                         OPTIONS_AUTO_ADD_CONNECTED_DEVICES: False,
                         OPTIONS_AUTO_ADD_DEVICE_TRACKERS: False,
                         OPTIONS_TRACKED_DEVICE_MACS: [],
+                        **security,
                     },
                 )
 
@@ -183,6 +275,7 @@ class CudyRouterConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
+            description_placeholders=placeholders,
         )
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
@@ -206,6 +299,7 @@ class CudyRouterConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="unknown")
 
         errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"presented_fingerprint": UNKNOWN_FINGERPRINT}
         current_data = dict(self._reauth_entry.data)
 
         if user_input is not None:
@@ -214,7 +308,14 @@ class CudyRouterConfigFlow(ConfigFlow, domain=DOMAIN):
             updated_data[CONF_PASSWORD] = user_input[CONF_PASSWORD]
 
             try:
-                info = await validate_input(self.hass, updated_data)
+                info = await validate_input(
+                    self.hass,
+                    updated_data,
+                    entry_security_options(self._reauth_entry),
+                )
+            except (CertificateMismatch, StrictHttpsUnreachable) as err:
+                errors["base"], extra = _security_error(err)
+                placeholders.update(extra)
             except CannotConnect:
                 errors["base"] = "cannot_connect"
             except InvalidAuth:
@@ -246,6 +347,7 @@ class CudyRouterConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             ),
             errors=errors,
+            description_placeholders=placeholders,
         )
 
 
@@ -277,6 +379,7 @@ class CudyRouterOptionsFlowHandler(OptionsFlow):
             CONF_SCAN_INTERVAL: normalize_scan_interval(
                 options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
             ),
+            **entry_security_options(self._config_entry),
         }
         if self._supports_sms():
             pending[OPTIONS_SHOW_SMS_PANEL_IN_SIDEBAR] = options.get(
@@ -337,11 +440,36 @@ class CudyRouterOptionsFlowHandler(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Manage base connected-device and polling options."""
+        """Manage base connected-device, polling and connection security options."""
         options = self._config_entry.options
+        errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"presented_fingerprint": UNKNOWN_FINGERPRINT}
 
         if user_input is not None:
+            current_security = entry_security_options(self._config_entry)
+            security, errors = security_options_from_input(
+                user_input,
+                default_strict_https=current_security[OPTIONS_STRICT_HTTPS],
+            )
+            if not errors and security != current_security:
+                # Prove the new settings reach the router before saving them, so a mistyped
+                # fingerprint shows here instead of taking the integration offline.
+                try:
+                    await validate_input(self.hass, dict(self._config_entry.data), security)
+                except (CertificateMismatch, StrictHttpsUnreachable) as err:
+                    errors["base"], extra = _security_error(err)
+                    placeholders.update(extra)
+                except CannotConnect:
+                    errors["base"] = "cannot_connect"
+                except InvalidAuth:
+                    errors["base"] = "invalid_auth"
+                except Exception:
+                    _LOGGER.exception("Unexpected exception while checking connection security options")
+                    errors["base"] = "unknown"
+
+        if user_input is not None and not errors:
             self._pending_options = self._default_pending_options()
+            self._pending_options.update(security)
             self._pending_options[OPTIONS_AUTO_ADD_CONNECTED_DEVICES] = user_input.get(
                 OPTIONS_AUTO_ADD_CONNECTED_DEVICES,
                 options.get(OPTIONS_AUTO_ADD_CONNECTED_DEVICES, True),
@@ -391,6 +519,8 @@ class CudyRouterOptionsFlowHandler(OptionsFlow):
             schema_fields[vol.Optional(OPTIONS_SHOW_SMS_PANEL_IN_SIDEBAR)] = (
                 selector.BooleanSelector()
             )
+        schema_fields[vol.Optional(OPTIONS_STRICT_HTTPS)] = selector.BooleanSelector()
+        schema_fields[vol.Optional(OPTIONS_CERTIFICATE_FINGERPRINT)] = selector.TextSelector()
 
         schema = vol.Schema(schema_fields)
 
@@ -413,6 +543,12 @@ class CudyRouterOptionsFlowHandler(OptionsFlow):
                 OPTIONS_SHOW_SMS_PANEL_IN_SIDEBAR,
                 True,
             )
+        suggested_values.update(entry_security_options(self._config_entry))
+        if user_input is not None:
+            # Showing the form again after an error: keep what was typed, including an emptied
+            # fingerprint box (Home Assistant leaves that out of the submitted form).
+            suggested_values.update(user_input)
+            suggested_values[OPTIONS_CERTIFICATE_FINGERPRINT] = user_input.get(OPTIONS_CERTIFICATE_FINGERPRINT, "")
 
         return self.async_show_form(
             step_id="init",
@@ -420,6 +556,8 @@ class CudyRouterOptionsFlowHandler(OptionsFlow):
                 schema,
                 suggested_values,
             ),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     async def async_step_manual_devices(
@@ -554,3 +692,15 @@ class CannotConnect(HomeAssistantError):
 
 class InvalidAuth(HomeAssistantError):
     """Error to indicate there is invalid auth."""
+
+
+class CertificateMismatch(HomeAssistantError):
+    """The router's HTTPS certificate does not match the fingerprint entered."""
+
+    def __init__(self, presented_fingerprint: str | None) -> None:
+        super().__init__("The router's HTTPS certificate does not match the fingerprint")
+        self.presented_fingerprint = presented_fingerprint
+
+
+class StrictHttpsUnreachable(HomeAssistantError):
+    """Strict HTTPS is on and the router did not answer over HTTPS."""

@@ -1422,6 +1422,29 @@ def parse_mesh_devices(input_html: str) -> dict[str, Any]:
     return data
 
 
+_MESH_CLIENT_MAC_RE = re.compile(r"(?<![0-9A-Fa-f:])((?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2})(?![0-9A-Fa-f:])")
+
+
+def parse_mesh_node_client_macs(devlist_html: str | None) -> list[str]:
+    """Return the MAC addresses of the clients a mesh node lists on its device-list page.
+
+    The page is admin/network/mesh/client/devlist?embedded=&client=<node MAC>. Each client is a
+    table row (the same rows parse_mesh_client_status counts), and the MAC is read from anywhere
+    in the row rather than from one column, so a different column layout still works.
+    """
+    if not devlist_html:
+        return []
+    soup = BeautifulSoup(devlist_html, "html.parser")
+    rows = soup.find_all("tr", id=re.compile(r"^cbi-table-\d+$")) or soup.find_all("tr")
+    macs: list[str] = []
+    for row in rows:
+        for match in _MESH_CLIENT_MAC_RE.findall(row.get_text(" ")):
+            mac = match.replace("-", ":").upper()
+            if mac not in macs:
+                macs.append(mac)
+    return macs
+
+
 def parse_mesh_client_status(devstatus_html: str, devlist_html: str | None = None) -> dict[str, Any] | None:
     """Parse mesh client device status page to extract detailed info.
 

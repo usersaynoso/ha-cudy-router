@@ -11,14 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from .bs4_compat import BeautifulSoup
-from .const import DOMAIN
+from .const import DOMAIN, MODULE_MESH
 from .entity_catalog import build_entity_catalog
 from .parser import (
     parse_data_usage,
     parse_devices,
     parse_devices_status,
     parse_lan_status,
+    parse_mesh_client_status,
     parse_mesh_devices,
+    parse_mesh_node_client_macs,
     parse_modem_info,
     parse_sms_status,
     parse_system_status,
@@ -210,7 +212,7 @@ _SECRET_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 _NAME_KEY_RE = re.compile(
-    r"^(host|hostname|host_name|username|user_name|client_name|device_name|common_name|ssid|name)$",
+    r"^(host|hostname|host_name|username|user_name|client_name|device_name|common_name|ssid|name|mesh_node)$",
     re.IGNORECASE,
 )
 _NAME_LABEL_RE = re.compile(
@@ -317,6 +319,20 @@ def vpn_debug_paths() -> list[str]:
 def module_debug_paths() -> dict[str, list[str]]:
     """Return non-WAN/VPN module endpoint paths used by diagnostics."""
     return {group: _unique(paths) for group, paths in _MODULE_DEBUG_PATHS.items()}
+
+
+def mesh_node_debug_paths(coordinator_data: Any) -> list[str]:
+    """Return each satellite's status and client-list pages, built from the nodes already found."""
+    mesh_devices = ((coordinator_data or {}).get(MODULE_MESH) or {}).get("mesh_devices") or {}
+    paths: list[str] = []
+    for node_key, node in mesh_devices.items():
+        node_mac = node.get("mac_address") if isinstance(node, dict) else None
+        compact = re.sub(r"[^0-9A-Fa-f]", "", str(node_mac or node_key)).upper()
+        if len(compact) != 12:
+            continue
+        paths.append(f"admin/network/mesh/client/devstatus?embedded=&client={compact}")
+        paths.append(f"admin/network/mesh/client/devlist?embedded=&client={compact}")
+    return _unique(paths)
 
 
 def _unique(values: list[str] | tuple[str, ...]) -> list[str]:
@@ -516,6 +532,10 @@ def _parser_output(path: str, html: str, redactor: Redactor) -> dict[str, Any]:
             return redactor.data(parse_lan_settings(html))
         if path == "admin/services/dhcp/status?detail=1":
             return redactor.data(parse_dhcp_status(html))
+        if path.startswith("admin/network/mesh/client/devlist"):
+            return redactor.data({"client_macs": parse_mesh_node_client_macs(html)})
+        if path.startswith("admin/network/mesh/client/devstatus"):
+            return redactor.data(parse_mesh_client_status(html) or {})
         if path.startswith("admin/network/mesh") or path.startswith("admin/easymesh"):
             return redactor.data(parse_mesh_devices(html))
         if path == "admin/network/gcom/config/apn":
@@ -663,6 +683,23 @@ async def async_build_debug_payload(
                     max_html_chars=max_html_chars,
                 )
             )
+
+    # Per-satellite pages carry the node's MAC in the address, so record them redacted.
+    node_paths = mesh_node_debug_paths(getattr(coordinator, "data", None))
+    if node_paths:
+        payload["endpoint_matrix"]["mesh_nodes"] = [redactor.text(path) for path in node_paths]
+        payload["probes"]["mesh_nodes"] = []
+        for path in node_paths:
+            probe = await _async_probe_path(
+                hass,
+                api,
+                path,
+                redactor,
+                include_html=include_html,
+                max_html_chars=max_html_chars,
+            )
+            probe["path"] = redactor.text(path)
+            payload["probes"]["mesh_nodes"].append(probe)
 
     discovered_wisp_paths: list[str] = []
     known_wisp_paths = set(payload["endpoint_matrix"].get("wisp", []))

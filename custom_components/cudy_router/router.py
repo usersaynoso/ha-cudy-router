@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import re
+import ssl
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 import urllib3
+from requests.adapters import HTTPAdapter
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -37,8 +39,100 @@ AUTH_COOKIE_NAMES = ("sysauth", "sysauth_http", "sysauth_https")
 AUTH_FAILURE_UNREACHABLE = "unreachable"
 AUTH_FAILURE_NO_LOGIN_FORM = "no_login_form"
 AUTH_FAILURE_REJECTED = "rejected"
+AUTH_FAILURE_CERTIFICATE = "certificate_mismatch"
 SLOW_REQUEST_LOG_SECONDS = 10.0
 REDACTED_QUERY_PARAMS = {"client", "cfg", "hostname", "mac", "macaddr"}
+CERTIFICATE_FETCH_TIMEOUT = 10
+_FINGERPRINT_MISMATCH_MARKER = "Fingerprints did not match"
+_PRESENTED_FINGERPRINT_RE = re.compile(r'got "([0-9a-fA-F]{64})"')
+
+
+class StrictHttpsError(requests.exceptions.RequestException):
+    """A plain-HTTP request that strict HTTPS mode refused to send."""
+
+
+class CertificateMismatchError(Exception):
+    """The router presented an HTTPS certificate that does not match the saved fingerprint."""
+
+
+def format_certificate_fingerprint(hex_digits: str) -> str:
+    """Format a hex digest the way browsers and openssl show it: AA:BB:CC:..."""
+    digits = hex_digits.replace(":", "").upper()
+    return ":".join(digits[index : index + 2] for index in range(0, len(digits), 2))
+
+
+def normalize_certificate_fingerprint(value: object) -> str | None:
+    """Return a SHA-256 certificate fingerprint as AA:BB:..., or None when blank.
+
+    Accepts colons, spaces or dashes between the pairs, either case, and openssl's
+    "sha256 Fingerprint=AA:BB:..." output pasted as is. Raises ValueError for anything
+    that is not 64 hex digits.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if "=" in text:
+        text = text.rsplit("=", 1)[1]
+    digits = re.sub(r"[\s:\-]", "", text).lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digits):
+        raise ValueError("Not a SHA-256 certificate fingerprint")
+    return format_certificate_fingerprint(digits)
+
+
+def fetch_certificate_fingerprint(base_url: str, timeout: float = CERTIFICATE_FETCH_TIMEOUT) -> str | None:
+    """Return the SHA-256 fingerprint of the certificate the router presents over HTTPS.
+
+    Only reads the certificate: the handshake carries no request, cookie or password.
+    Returns None when the router does not answer over HTTPS.
+    """
+    parsed = urllib.parse.urlsplit(base_url if "://" in base_url else f"https://{base_url}")
+    host = parsed.hostname
+    if not host:
+        return None
+    port = (parsed.port if parsed.scheme == "https" else None) or 443
+    try:
+        pem = ssl.get_server_certificate((host, port), timeout=timeout)
+        der = ssl.PEM_cert_to_DER_cert(pem)
+    except (OSError, ValueError) as err:
+        _LOGGER.debug("Could not read the router's HTTPS certificate: %s", err)
+        return None
+    return format_certificate_fingerprint(hashlib.sha256(der).hexdigest())
+
+
+class _PinnedCertificateAdapter(HTTPAdapter):
+    """HTTPS transport that rejects any certificate except the one with the saved fingerprint.
+
+    urllib3 compares the fingerprint during the TLS handshake, before a request, cookie or
+    password is sent. Cudy routers ship self-signed certificates without a usable host name,
+    so the fingerprint replaces CA and host name checks rather than adding to them.
+    """
+
+    def __init__(self, fingerprint: str, **kwargs: Any) -> None:
+        # HTTPAdapter.__init__ calls init_poolmanager, which needs the fingerprint.
+        self._fingerprint = fingerprint
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
+        pool_kwargs["assert_fingerprint"] = self._fingerprint
+        super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        # A proxy set in Home Assistant's environment must not bypass the pin.
+        proxy_kwargs["assert_fingerprint"] = self._fingerprint
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
+class _RefusePlainHttpAdapter(HTTPAdapter):
+    """Transport for http:// in strict HTTPS mode: refuses before anything is sent.
+
+    Mounting it on the session also stops requests from following a redirect from
+    HTTPS to HTTP, because each redirect hop goes back through the session's adapters.
+    """
+
+    def send(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+        raise StrictHttpsError(
+            f"Strict HTTPS is on, so the plain HTTP request to {_safe_request_target(request.url)} was not sent"
+        )
 
 
 @dataclass(slots=True)
@@ -209,8 +303,17 @@ class CudyRouter:
         username: str,
         password: str,
         device_model: str = "default",
+        *,
+        strict_https: bool = False,
+        certificate_fingerprint: str | None = None,
     ) -> None:
-        """Initialize the router."""
+        """Initialize the router.
+
+        strict_https stops the integration from ever talking to the router over plain HTTP.
+        certificate_fingerprint, a SHA-256 fingerprint, makes every HTTPS connection check the
+        router's certificate against it before anything is sent. Raises ValueError when the
+        fingerprint is malformed, so a broken pin fails closed rather than being ignored.
+        """
         self.host = host
         self.auth_cookie: str | None = None
         self.auth_cookie_name = "sysauth"
@@ -218,29 +321,74 @@ class CudyRouter:
         self.username = username
         self.password = password
         self.device_model = device_model
+        self.strict_https = bool(strict_https)
+        self.certificate_fingerprint = normalize_certificate_fingerprint(certificate_fingerprint)
         self._session: requests.Session | None = None
         # Why the most recent authenticate() call failed, or None if it worked.
         self.last_auth_failure: str | None = None
         self._auth_reached_router = False
         self._auth_found_login_form = False
+        # Set when the router presents a certificate that does not match the pin. Cleared at the
+        # start of each login and each refresh, so a fixed pin recovers without a restart.
+        self.certificate_mismatch = False
+        self.presented_certificate_fingerprint: str | None = None
+        self._reported_certificate_fingerprint: str | None = None
+        self.plain_http_refused = False
         # Determine base URL - always use https if no scheme provided
         if host.startswith("https://"):
             self.base_url = host.rstrip("/")
         elif host.startswith("http://"):
             # Allow http but prefer https
             self.base_url = host.rstrip("/")
+            if self.strict_https:
+                self.base_url = f"https://{self.base_url[len('http://'):]}"
         else:
             # Default to https for security
             self.base_url = f"https://{host}"
 
     def _get_session(self) -> requests.Session:
-        """Get or create a requests session with SSL verification disabled."""
+        """Get or create the requests session.
+
+        Cudy routers ship self-signed certificates, so CA checking stays off. With a saved
+        fingerprint every HTTPS connection is pinned to that certificate instead; with strict
+        HTTPS, plain HTTP requests and redirects to HTTP are refused before they are sent.
+        """
         if self._session is None:
-            self._session = requests.Session()
-            self._session.verify = False
+            session = requests.Session()
+            session.verify = False
             # Suppress SSL warnings for self-signed certs
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+            if self.certificate_fingerprint:
+                session.mount("https://", _PinnedCertificateAdapter(self.certificate_fingerprint))
+            if self.strict_https:
+                session.mount("http://", _RefusePlainHttpAdapter())
+            self._session = session
         return self._session
+
+    def certificate_mismatch_message(self) -> str:
+        """Explain a certificate mismatch in words a user can act on."""
+        presented = self.presented_certificate_fingerprint or "an unknown fingerprint"
+        return (
+            f"The router at {self.base_url} presented an HTTPS certificate with SHA-256 fingerprint "
+            f"{presented}, which does not match the saved fingerprint {self.certificate_fingerprint}. "
+            "Nothing was sent to it. If you updated the router's firmware or replaced its certificate, "
+            "check the new fingerprint and update it in the integration's Configure options"
+        )
+
+    def _note_certificate_mismatch(self, err: Exception) -> bool:
+        """Record a pinned-certificate failure; return False for any other connection error."""
+        if not self.certificate_fingerprint or _FINGERPRINT_MISMATCH_MARKER not in str(err):
+            return False
+        match = _PRESENTED_FINGERPRINT_RE.search(str(err))
+        self.certificate_mismatch = True
+        if match:
+            self.presented_certificate_fingerprint = format_certificate_fingerprint(match.group(1))
+        # Log once per certificate seen, not on every refresh.
+        reported = self.presented_certificate_fingerprint or "unknown"
+        if reported != self._reported_certificate_fingerprint:
+            self._reported_certificate_fingerprint = reported
+            _LOGGER.error(self.certificate_mismatch_message())
+        return True
 
     def _luci_url(self, path: str) -> str:
         """Build a LuCI endpoint URL from a relative path."""
@@ -255,7 +403,7 @@ class CudyRouter:
         """Return base URLs to try when discovering the login form."""
         candidates = [self.base_url]
         parsed = urllib.parse.urlsplit(self.base_url)
-        if parsed.scheme == "https":
+        if parsed.scheme == "https" and not self.strict_https:
             http_base = urllib.parse.urlunsplit(
                 ("http", parsed.netloc, parsed.path, parsed.query, parsed.fragment)
             ).rstrip("/")
@@ -278,6 +426,10 @@ class CudyRouter:
         files: Any = None,
     ) -> requests.Response | None:
         """Execute an HTTP request with shared retry/backoff/auth-refresh behavior."""
+        if self.certificate_mismatch:
+            # The pinned certificate already failed in this login or refresh: every further
+            # request would fail the same way, so do not open more connections.
+            return None
         session = self._get_session()
         last_error: Exception | None = None
         started_at = time.monotonic()
@@ -307,6 +459,10 @@ class CudyRouter:
                     files=files,
                 )
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as err:
+                if self._note_certificate_mismatch(err):
+                    # Retrying cannot change the certificate the router presents.
+                    log_if_slow("certificate mismatch")
+                    return None
                 last_error = err
                 if attempt < retries:
                     time.sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
@@ -314,6 +470,12 @@ class CudyRouter:
                 if not silent:
                     _LOGGER.debug("HTTP %s %s failed: %s", method, url, err)
                 log_if_slow("timeout")
+                return None
+            except StrictHttpsError as err:
+                if not self.plain_http_refused:
+                    _LOGGER.warning("%s. Check the router's web interface has HTTPS turned on", err)
+                self.plain_http_refused = True
+                log_if_slow("refused")
                 return None
             except requests.RequestException as err:
                 last_error = err
@@ -323,6 +485,8 @@ class CudyRouter:
                 return None
 
             self._auth_reached_router = True
+            # A pinned connection worked, so log the next mismatch again if one happens.
+            self._reported_certificate_fingerprint = None
             if response.status_code == 403 and reauth_on_403 and attempt < retries:
                 if self.authenticate():
                     continue
@@ -434,6 +598,8 @@ class CudyRouter:
         )
         if response is not None:
             return response
+        if self.certificate_mismatch:
+            return None
 
         session = self._get_session()
         try:
@@ -884,11 +1050,14 @@ class CudyRouter:
         self.last_auth_failure = None
         self._auth_reached_router = False
         self._auth_found_login_form = False
+        self.certificate_mismatch = False
 
         if self._authenticate_any():
             return True
 
-        if not self._auth_reached_router:
+        if self.certificate_mismatch:
+            self.last_auth_failure = AUTH_FAILURE_CERTIFICATE
+        elif not self._auth_reached_router:
             self.last_auth_failure = AUTH_FAILURE_UNREACHABLE
         elif not self._auth_found_login_form:
             self.last_auth_failure = AUTH_FAILURE_NO_LOGIN_FORM
@@ -1914,8 +2083,16 @@ class CudyRouter:
             return 0, str(e)[:220]
 
     async def get_data(self, hass: HomeAssistant, options: dict[str, Any], device_model: str) -> dict[str, Any]:
-        """Retrieve and parse data from the router."""
-        return await collect_router_data(self, hass, options, device_model)
+        """Retrieve and parse data from the router.
+
+        Raises CertificateMismatchError when the pinned certificate check failed during the
+        refresh, so the coordinator reports it instead of publishing empty data.
+        """
+        self.certificate_mismatch = False
+        data = await collect_router_data(self, hass, options, device_model)
+        if self.certificate_mismatch:
+            raise CertificateMismatchError(self.certificate_mismatch_message())
+        return data
 
     def reboot_mesh_device(self, mac_address: str) -> tuple[int, str]:
         """Reboot a specific mesh node by MAC address.

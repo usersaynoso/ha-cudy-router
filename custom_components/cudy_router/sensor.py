@@ -670,7 +670,7 @@ class CudyRouterMeshDeviceSensor(CoordinatorEntity[CudyRouterDataUpdateCoordinat
         if not device:
             return {}
         # Return all mesh device info as attributes
-        return {
+        attributes = {
             "mac_address": device.get("mac_address"),
             "model": device.get("model"),
             "hardware": device.get("hardware"),
@@ -679,6 +679,10 @@ class CudyRouterMeshDeviceSensor(CoordinatorEntity[CudyRouterDataUpdateCoordinat
             "ip_address": device.get("ip_address"),
             "backhaul": device.get("backhaul"),
         }
+        if self.entity_description.key == MESH_DEVICE_CONNECTED_SENSOR.key and "clients" in device:
+            # The clients this node lists itself, for per-node dashboards (issue #54).
+            attributes["clients"] = device["clients"]
+        return attributes
 
 
 class CudyRouterSensor(CoordinatorEntity[CudyRouterDataUpdateCoordinator], SensorEntity):

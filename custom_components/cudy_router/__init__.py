@@ -31,7 +31,9 @@ from .const import (
     MODULE_DEVICES,
     OPTIONS_AUTO_ADD_CONNECTED_DEVICES,
     OPTIONS_AUTO_ADD_DEVICE_TRACKERS,
+    OPTIONS_CERTIFICATE_FINGERPRINT,
     OPTIONS_DEVICELIST,
+    OPTIONS_STRICT_HTTPS,
     OPTIONS_TRACKED_DEVICE_MACS,
     SECTION_DEVICE_LIST,
 )
@@ -55,7 +57,7 @@ from .device_tracking import (
     tracker_allowed_macs,
 )
 from .model_names import resolve_model_name
-from .router import AUTH_FAILURE_UNREACHABLE, CudyRouter
+from .router import AUTH_FAILURE_CERTIFICATE, AUTH_FAILURE_UNREACHABLE, CudyRouter
 from .sms import (
     SMS_FOLDERS,
     SmsReceivedTracker,
@@ -210,13 +212,23 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: CudyRouterConfigEntry) -> bool:
     """Set up Cudy Router from a config entry."""
     data = entry.data
-    api = CudyRouter(
-        hass,
-        data[CONF_HOST],
-        data[CONF_USERNAME],
-        data[CONF_PASSWORD],
-        data.get(CONF_MODEL, "default"),
-    )
+    try:
+        api = CudyRouter(
+            hass,
+            data[CONF_HOST],
+            data[CONF_USERNAME],
+            data[CONF_PASSWORD],
+            data.get(CONF_MODEL, "default"),
+            strict_https=bool(entry.options.get(OPTIONS_STRICT_HTTPS, False)),
+            certificate_fingerprint=entry.options.get(OPTIONS_CERTIFICATE_FINGERPRINT),
+        )
+    except ValueError as err:
+        # Only a hand-edited config entry can hold a malformed fingerprint. Refuse to
+        # connect rather than silently dropping the pin.
+        raise ConfigEntryNotReady(
+            "The saved HTTPS certificate fingerprint is not a valid SHA-256 fingerprint. "
+            "Correct it in the integration's Configure options"
+        ) from err
 
     # Verify we can authenticate
     try:
@@ -227,7 +239,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: CudyRouterConfigEntry) -
         ) from err
 
     if not authenticated:
-        if getattr(api, "last_auth_failure", None) == AUTH_FAILURE_UNREACHABLE:
+        failure = getattr(api, "last_auth_failure", None)
+        if failure == AUTH_FAILURE_CERTIFICATE:
+            # Keep retrying: the entry recovers by itself once the fingerprint is updated.
+            raise ConfigEntryNotReady(api.certificate_mismatch_message())
+        if failure == AUTH_FAILURE_UNREACHABLE:
             # No HTTP answer at all is a network problem, not a bad password:
             # let Home Assistant retry instead of demanding new credentials.
             raise ConfigEntryNotReady(

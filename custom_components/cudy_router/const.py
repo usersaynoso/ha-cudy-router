@@ -38,6 +38,9 @@ OPTIONS_AUTO_ADD_DEVICE_TRACKERS = "auto_add_device_trackers"
 OPTIONS_TRACKED_DEVICE_MACS = "tracked_device_macs"
 OPTIONS_SHOW_SMS_PANEL_IN_SIDEBAR = "show_sms_panel_in_sidebar"
 OPTIONS_TRACK_GUEST_NETWORK = "track_guest_network"
+# Connection security, requested in issue #53. Both default off, matching earlier releases.
+OPTIONS_STRICT_HTTPS = "strict_https"
+OPTIONS_CERTIFICATE_FINGERPRINT = "certificate_fingerprint"
 
 # Mesh device attributes
 ATTR_MESH_MAC = "mac_address"

@@ -47,6 +47,7 @@ from .parser import (
     parse_lan_status,
     parse_mesh_client_status,
     parse_mesh_devices,
+    parse_mesh_node_client_macs,
     parse_modem_info,
     parse_sms_status,
     parse_system_load_status,
@@ -173,6 +174,83 @@ _WAN_RICH_STATUS_KEYS: tuple[str, ...] = (
     "session_upload",
     "session_download",
 )
+
+
+def _compact_mac(value: Any) -> str:
+    """Return a MAC address as 12 upper-case hex digits, or "" when it is not one."""
+    digits = re.sub(r"[^0-9A-Fa-f]", "", str(value or "")).upper()
+    return digits if len(digits) == 12 else ""
+
+
+def _main_node_name(mesh_data: dict[str, Any], device_model: str) -> str:
+    """Name the main mesh unit the way the router's Home Assistant device is named."""
+    mesh_name = str(mesh_data.get("main_router_name") or "").strip()
+    if mesh_name:
+        return mesh_name
+    if device_model and device_model.lower() != "default":
+        return device_model
+    return "Cudy Router"
+
+
+def _assign_clients_to_mesh_nodes(
+    data: dict[str, Any],
+    mesh_data: dict[str, Any],
+    node_client_macs: dict[str, list[str]],
+    *,
+    device_model: str,
+) -> None:
+    """Record which mesh node each connected client is attached to (issue #54).
+
+    Each client in the connected-device list gains mesh_node (the node's name) and, for a
+    satellite, mesh_node_mac. Each satellite whose client list loaded gains a clients list. A client
+    no satellite lists is on the main unit, but only when every satellite that is not offline had
+    its list loaded: otherwise a client of a satellite whose page failed would be misreported as on
+    the main unit, so it gets no node at all.
+    """
+    mesh_devices = mesh_data.get("mesh_devices") or {}
+    if not mesh_devices:
+        return
+    node_lists_complete = all(
+        node_key in node_client_macs or str(node.get("status") or "").lower() == "offline"
+        for node_key, node in mesh_devices.items()
+        if isinstance(node, dict)
+    )
+
+    devices = (data.get(MODULE_DEVICES) or {}).get(SECTION_DEVICE_LIST)
+    devices = [device for device in devices if isinstance(device, dict)] if isinstance(devices, list) else []
+    devices_by_mac = {_compact_mac(device.get("mac")): device for device in devices if _compact_mac(device.get("mac"))}
+    node_macs = {_compact_mac(mac) for mac in mesh_devices}
+
+    node_for_client: dict[str, str] = {}
+    for node_mac, client_macs in node_client_macs.items():
+        mesh_device = mesh_devices.get(node_mac)
+        if mesh_device is None:
+            continue
+        clients: list[dict[str, Any]] = []
+        for client_mac in client_macs:
+            compact = _compact_mac(client_mac)
+            if not compact or compact in node_macs:
+                continue
+            node_for_client[compact] = node_mac
+            known = devices_by_mac.get(compact, {})
+            clients.append(
+                {
+                    "mac": client_mac,
+                    "hostname": known.get("hostname"),
+                    "ip": known.get("ip"),
+                }
+            )
+        mesh_device["clients"] = clients
+
+    main_name = _main_node_name(mesh_data, device_model)
+    for compact, device in devices_by_mac.items():
+        node_mac = node_for_client.get(compact)
+        if node_mac is not None:
+            mesh_device = mesh_devices[node_mac]
+            device["mesh_node"] = str(mesh_device.get("name") or node_mac)
+            device["mesh_node_mac"] = node_mac
+        elif node_lists_complete:
+            device["mesh_node"] = main_name
 
 
 def _entry_value(parsed: dict[str, Any], key: str) -> Any:
@@ -1008,6 +1086,8 @@ async def collect_router_data(
         # Remove duplicates and filter out invalid entries
         client_macs = list(set(mac for mac in client_macs if len(mac) == 12))
         _LOGGER.debug("Found mesh client MACs: %s", client_macs)
+        # Mesh node key -> MACs of the Wi-Fi/wired clients that node lists as its own.
+        node_client_macs: dict[str, list[str]] = {}
 
         # First, extract data from JSON for each client
         json_client_data: dict[str, dict] = {}
@@ -1116,11 +1196,13 @@ async def collect_router_data(
 
             # Find matching device in mesh_data or add new one
             found = False
+            node_key = formatted_mac
             for mac, device in list(mesh_data.get("mesh_devices", {}).items()):
                 # Match by MAC or by name
                 if mac.replace(":", "").upper() == client_mac.upper():
                     device.update(client_info)
                     found = True
+                    node_key = mac
                     _LOGGER.debug("Updated existing device by MAC: %s", mac)
                     break
                 elif device.get("name", "").lower() == client_info.get("name", "").lower() and mac.startswith(
@@ -1142,6 +1224,11 @@ async def collect_router_data(
                 mesh_data["mesh_devices"][formatted_mac] = client_info
                 _LOGGER.debug("Added new mesh device: %s", formatted_mac)
 
+            # An empty answer means the page failed; a node with no clients still sends a table.
+            if devlist_html:
+                node_client_macs[node_key] = parse_mesh_node_client_macs(devlist_html)
+
+        _assign_clients_to_mesh_nodes(data, mesh_data, node_client_macs, device_model=device_model)
         mesh_data["mesh_count"] = {"value": len(mesh_data.get("mesh_devices", {}))}
         data[MODULE_MESH] = mesh_data
 

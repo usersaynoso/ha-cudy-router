@@ -38,6 +38,9 @@ from .device_tracking import (
     tracker_allowed_macs,
 )
 
+# Attributes that only mean something while the client is connected (issue #54).
+_LIVE_ONLY_ATTRIBUTES = frozenset({"mesh_node", "mesh_node_mac"})
+
 
 def _get_connected_devices(coordinator: CudyRouterDataUpdateCoordinator) -> list[dict[str, Any]]:
     """Return the parsed list of connected devices."""
@@ -186,4 +189,9 @@ class CudyRouterDeviceTracker(
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose the current parsed device payload."""
-        return self._find_current_device() or self._initial_device
+        device = self._find_current_device()
+        if device is not None:
+            return device
+        # Offline: the snapshot is from when the tracker was set up, so its mesh unit is stale and
+        # would put an absent client on a per-unit dashboard.
+        return {key: value for key, value in self._initial_device.items() if key not in _LIVE_ONLY_ATTRIBUTES}

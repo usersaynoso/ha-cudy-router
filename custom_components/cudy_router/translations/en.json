@@ -7,17 +7,24 @@
         "error": {
             "cannot_connect": "Failed to connect",
             "invalid_auth": "Invalid authentication. Please check your username and password.",
-            "unknown": "Unexpected error"
+            "unknown": "Unexpected error",
+            "certificate_mismatch": "The router's HTTPS certificate does not match the fingerprint you entered, so nothing was sent to it. The router presented: {presented_fingerprint}. Check that against the fingerprint your browser shows for the router before using it.",
+            "invalid_fingerprint": "That is not a SHA-256 fingerprint. Enter 64 hexadecimal characters, with or without colons, for example AB:CD:12:...",
+            "strict_https_unreachable": "The router did not answer over HTTPS. Turn on HTTPS in the router's web interface, or turn off Strict HTTPS."
         },
         "step": {
             "user": {
                 "data": {
                     "host": "Router IP address",
                     "password": "Password",
-                    "username": "Username"
+                    "username": "Username",
+                    "strict_https": "Strict HTTPS",
+                    "certificate_fingerprint": "HTTPS certificate fingerprint (SHA-256)"
                 },
                 "data_description": {
-                    "host": "The IP address of your router (e.g., 192.168.10.1)"
+                    "host": "The IP address of your router (e.g., 192.168.10.1)",
+                    "strict_https": "Only ever talk to the router over HTTPS, never falling back to plain HTTP. Turn on HTTPS (or HTTPS Only) in the router's web interface first. Off by default.",
+                    "certificate_fingerprint": "Optional. The router's SHA-256 certificate fingerprint, as your browser or openssl shows it. When set, Home Assistant checks the router's certificate against it before sending your password, and refuses to connect if it does not match. Leave empty to skip the check."
                 },
                 "description": "Enter the connection details for your Cudy router.",
                 "title": "Add new router"
@@ -34,42 +41,54 @@
     },
     "options": {
         "step": {
-        "init": {
-          "data": {
-            "auto_add_connected_devices": "Automatically add connected devices",
-            "auto_add_device_trackers": "Automatically add device trackers for connected devices",
-            "track_guest_network": "Track guest Wi-Fi clients",
-            "show_sms_panel_in_sidebar": "Show Cudy SMS in sidebar",
-            "scan_interval": "Update interval"
-          },
-          "data_description": {
-            "auto_add_connected_devices": "Create client devices and live client entities for every currently connected device. Disabled by default for new integrations. Turn this on to automatically create client devices and live per-client entities, or leave it off to only create them for devices listed below.",
-            "auto_add_device_trackers": "Create device_tracker entities for every currently connected device with a MAC address. Disabled by default. Turn this on if you want presence-style trackers in addition to the live client entities.",
-            "track_guest_network": "Create a Guest network clients sensor and a Guests present binary sensor that count devices on the router's guest Wi-Fi, including guests joined through a mesh unit. Disabled by default. This only adds the guest count; it does not change how client devices or trackers are created.",
-            "show_sms_panel_in_sidebar": "Show the Cudy SMS panel link in the Home Assistant sidebar. Disable this to keep the SMS page available only by direct URL.",
-            "scan_interval": "How often to poll the router for updates (in seconds)"
-          },
-          "title": "Configure Cudy Router"
+            "init": {
+                "data": {
+                    "auto_add_connected_devices": "Automatically add connected devices",
+                    "auto_add_device_trackers": "Automatically add device trackers for connected devices",
+                    "track_guest_network": "Track guest Wi-Fi clients",
+                    "show_sms_panel_in_sidebar": "Show Cudy SMS in sidebar",
+                    "scan_interval": "Update interval",
+                    "strict_https": "Strict HTTPS",
+                    "certificate_fingerprint": "HTTPS certificate fingerprint (SHA-256)"
+                },
+                "data_description": {
+                    "auto_add_connected_devices": "Create client devices and live client entities for every currently connected device. Disabled by default for new integrations. Turn this on to automatically create client devices and live per-client entities, or leave it off to only create them for devices listed below.",
+                    "auto_add_device_trackers": "Create device_tracker entities for every currently connected device with a MAC address. Disabled by default. Turn this on if you want presence-style trackers in addition to the live client entities.",
+                    "track_guest_network": "Create a Guest network clients sensor and a Guests present binary sensor that count devices on the router's guest Wi-Fi, including guests joined through a mesh unit. Disabled by default. This only adds the guest count; it does not change how client devices or trackers are created.",
+                    "show_sms_panel_in_sidebar": "Show the Cudy SMS panel link in the Home Assistant sidebar. Disable this to keep the SMS page available only by direct URL.",
+                    "scan_interval": "How often to poll the router for updates (in seconds)",
+                    "strict_https": "Only ever talk to the router over HTTPS, never falling back to plain HTTP. Turn on HTTPS (or HTTPS Only) in the router's web interface first. Off by default.",
+                    "certificate_fingerprint": "Optional. The router's SHA-256 certificate fingerprint, as your browser or openssl shows it. When set, Home Assistant checks the router's certificate against it before sending anything, and refuses to connect if it does not match. After a firmware update or a new certificate, enter the new fingerprint here. Leave empty to turn the check off."
+                },
+                "title": "Configure Cudy Router"
+            },
+            "manual_devices": {
+                "data": {
+                    "device_list": "Manually add connected devices"
+                },
+                "data_description": {
+                    "device_list": "Select connected clients from a list when automatic connected-device discovery is turned off. Selected manual devices stay in Home Assistant when offline and become unavailable until the client reconnects. Legacy text-based values are still honored until you save this picker."
+                },
+                "title": "Select manual connected devices"
+            },
+            "trackers": {
+                "data": {
+                    "tracked_device_macs": "Tracked devices"
+                },
+                "data_description": {
+                    "tracked_device_macs": "Select specific connected clients that should always keep a device_tracker entity. When automatic connected-device discovery is off, this picker shows the manual connected devices selected on the previous step, or all live connected clients when no manual connected devices are selected. Selected trackers stay available across reloads and show away/not_home when the client is offline."
+                },
+                "title": "Select tracked devices"
+            }
         },
-        "manual_devices": {
-          "data": {
-            "device_list": "Manually add connected devices"
-          },
-          "data_description": {
-            "device_list": "Select connected clients from a list when automatic connected-device discovery is turned off. Selected manual devices stay in Home Assistant when offline and become unavailable until the client reconnects. Legacy text-based values are still honored until you save this picker."
-          },
-          "title": "Select manual connected devices"
-        },
-        "trackers": {
-          "data": {
-            "tracked_device_macs": "Tracked devices"
-          },
-          "data_description": {
-            "tracked_device_macs": "Select specific connected clients that should always keep a device_tracker entity. When automatic connected-device discovery is off, this picker shows the manual connected devices selected on the previous step, or all live connected clients when no manual connected devices are selected. Selected trackers stay available across reloads and show away/not_home when the client is offline."
-          },
-          "title": "Select tracked devices"
+        "error": {
+            "cannot_connect": "Failed to connect",
+            "invalid_auth": "Invalid authentication. Please check your username and password.",
+            "unknown": "Unexpected error",
+            "certificate_mismatch": "The router's HTTPS certificate does not match the fingerprint you entered, so nothing was sent to it. The router presented: {presented_fingerprint}. Check that against the fingerprint your browser shows for the router before using it.",
+            "invalid_fingerprint": "That is not a SHA-256 fingerprint. Enter 64 hexadecimal characters, with or without colons, for example AB:CD:12:...",
+            "strict_https_unreachable": "The router did not answer over HTTPS. Turn on HTTPS in the router's web interface, or turn off Strict HTTPS."
         }
-      }
     },
     "services": {
         "get_sms": {
