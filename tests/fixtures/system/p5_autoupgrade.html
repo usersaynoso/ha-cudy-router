@@ -1,0 +1,56 @@
+<form class="form-horizontal" role="form" method="post" name="cbi" action="/cgi-bin/luci/admin/system/autoupgrade" enctype="multipart/form-data">
+<div class="modal-body"><legend>Auto Update</legend>
+<div class="form-group" id="cbi-upgrade-1-auto_upgrade"><label class="col-sm-4 control-label" for="cbid.upgrade.1.auto_upgrade">Auto Update</label>
+<input type="hidden" value="1" name="cbi.cbe.upgrade.1.auto_upgrade" />
+<input type="hidden" id="cbid.upgrade.1.auto_upgrade" name="cbid.upgrade.1.auto_upgrade" value="1" />
+</div>
+<legend>Online Update</legend>
+
+<div>
+	<div class="form-group" id="cbi-upgrade-1-version"><label class="col-xs-4 control-label" style="white-space:nowrap;">Firmware Version</label>
+		<div class="col-xs-8">
+	<p class="form-control-static hidden-xs">2.4.25-20260112-095317
+</p>
+	<p class="visible-xs">2.4.25-20260112-095317
+</p>
+	</div>
+		</div>
+
+<div class="form-group" id="cbi-upgrade-1-hardware"><label class="col-xs-4 control-label" style="white-space:nowrap;">Hardware</label>
+		<div class="col-xs-8">
+	<p class="form-control-static hidden-xs">P5 V1.1</p>
+	<p class="visible-xs">P5 V1.1</p>
+	</div>
+		</div>
+
+<div class="form-group" id="cbi-upgrade-1-updatecheck"><label class="col-sm-4 control-label" style="white-space:nowrap;"></label>
+		<div class="col-sm-5">
+		<button class="btn btn-primary btn-block" type="button" onclick="check_latest_firmware(this)" name="cbid.upgrade.1.updatecheck" value="Check for update" data-action="modal">Check for update</button>
+		<script type="text/javascript">
+			function check_latest_firmware(btn) {
+				$(btn).addClass('hidden').next('button').removeClass('hidden').next('small').addClass('hidden');
+				$.post('/cgi-bin/luci/admin/system/autoupgrade/updatecheck', { token: 'tok123' },
+					function() {
+						var checkfinish = function() {
+							$.get("/cgi-bin/luci/admin/system/autoupgrade/checkstatus/000000000000",
+								function(data) {
+									if( data == 'timeout' ) {
+									} else if( data == 'checkdone' ) {
+										cbi_xhr_load("#tab-config-autoupgrade", "get", "/cgi-bin/luci/admin/system/autoupgrade", "updatecheck=&nomodal=");
+									} else {
+										setTimeout(checkfinish, 1000);
+									}
+								}
+							)
+						}
+						setTimeout(checkfinish, 1000);
+					}
+				);
+			}
+		</script>
+	</div>
+		</div>
+</div>
+<legend>Local Update</legend>
+</div>
+</form>

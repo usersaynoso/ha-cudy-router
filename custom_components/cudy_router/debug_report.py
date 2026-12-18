@@ -38,6 +38,7 @@ from .parser_network import (
 )
 from .parser_settings import (
     parse_auto_update_settings,
+    parse_firmware_update,
     parse_cellular_settings,
     parse_lan_settings,
     parse_vpn_settings,
@@ -170,6 +171,7 @@ _MODULE_DEBUG_PATHS: dict[str, tuple[str, ...]] = {
         "admin/network/wireless/config/uncombine",
         "admin/network/vpn/config",
         "admin/system/autoupgrade",
+        "admin/system/autoupgrade?updatecheck=&nomodal=",
         "admin/setup",
     ),
 }
@@ -544,6 +546,8 @@ def _parser_output(path: str, html: str, redactor: Redactor) -> dict[str, Any]:
             return redactor.data(parse_wireless_settings(html, "", ""))
         if path == "admin/network/vpn/config":
             return redactor.data(parse_vpn_settings(html))
+        if path.startswith("admin/system/autoupgrade?updatecheck"):
+            return redactor.data(parse_firmware_update(html))
         if path in {"admin/system/autoupgrade", "admin/setup"}:
             auto_update_settings = parse_auto_update_settings(html)
             if auto_update_settings:

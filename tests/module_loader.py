@@ -163,6 +163,22 @@ def _ensure_homeassistant_stub() -> None:
         button_module.ButtonEntity = ButtonEntity
         sys.modules["homeassistant.components.button"] = button_module
 
+    update_module = sys.modules.get("homeassistant.components.update")
+    if update_module is None:
+        update_module = types.ModuleType("homeassistant.components.update")
+
+        class UpdateEntity:
+            @property
+            def unique_id(self):
+                return getattr(self, "_attr_unique_id", None)
+
+        class UpdateDeviceClass:
+            FIRMWARE = "firmware"
+
+        update_module.UpdateEntity = UpdateEntity
+        update_module.UpdateDeviceClass = UpdateDeviceClass
+        sys.modules["homeassistant.components.update"] = update_module
+
     text_module = sys.modules.get("homeassistant.components.text")
     if text_module is None:
         text_module = types.ModuleType("homeassistant.components.text")

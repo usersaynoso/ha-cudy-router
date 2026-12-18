@@ -27,6 +27,7 @@ MODULE_CELLULAR_SETTINGS = "cellular_settings"
 MODULE_WIRELESS_SETTINGS = "wireless_settings"
 MODULE_VPN_SETTINGS = "vpn_settings"
 MODULE_AUTO_UPDATE_SETTINGS = "auto_update_settings"
+MODULE_FIRMWARE_UPDATE = "firmware_update"
 
 SECTION_DETAILED = "detailed"
 SECTION_DEVICE_LIST = "device_list"

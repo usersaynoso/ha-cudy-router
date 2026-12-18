@@ -44,6 +44,17 @@ SLOW_REQUEST_LOG_SECONDS = 10.0
 REDACTED_QUERY_PARAMS = {"client", "cfg", "hostname", "mac", "macaddr"}
 CERTIFICATE_FETCH_TIMEOUT = 10
 _FINGERPRINT_MISMATCH_MARKER = "Fingerprints did not match"
+# Online firmware checks ask Cudy's server, so run them twice a day rather than every refresh.
+FIRMWARE_CHECK_INTERVAL_SECONDS = 12 * 60 * 60
+FIRMWARE_CHECK_POLLS = 20
+FIRMWARE_CHECK_POLL_SECONDS = 1.0
+_FIRMWARE_CHECK_POST_RE = re.compile(
+    r"""\$\.post\(\s*['"](?P<path>[^'"]*/updatecheck)['"]\s*,\s*\{\s*token\s*:\s*['"](?P<token>[^'"]+)['"]"""
+)
+_FIRMWARE_CHECK_STATUS_RE = re.compile(r"""['"](?P<path>[^'"]*/checkstatus/[^'"]*)['"]""")
+_FIRMWARE_CHECK_RELOAD_RE = re.compile(
+    r"""cbi_xhr_load\([^,]+,\s*['"]get['"]\s*,\s*['"](?P<path>[^'"]+)['"]\s*,\s*['"](?P<query>updatecheck=[^'"]*)['"]"""
+)
 _PRESENTED_FINGERPRINT_RE = re.compile(r'got "([0-9a-fA-F]{64})"')
 
 
@@ -334,6 +345,9 @@ class CudyRouter:
         self.presented_certificate_fingerprint: str | None = None
         self._reported_certificate_fingerprint: str | None = None
         self.plain_http_refused = False
+        # Last online firmware check: the refreshed page and when it was attempted.
+        self._firmware_check_html: str | None = None
+        self._firmware_checked_at = 0.0
         # Determine base URL - always use https if no scheme provided
         if host.startswith("https://"):
             self.base_url = host.rstrip("/")
@@ -1665,6 +1679,71 @@ class CudyRouter:
             {field_name: serializer(value)},
             referer=referer,
         )
+
+    def check_firmware_update(self, max_age_seconds: float = FIRMWARE_CHECK_INTERVAL_SECONDS) -> str:
+        """Return the firmware page after an online update check, at most once per max_age_seconds.
+
+        Runs the same steps as the router's "Check for update" button: post the check, wait for
+        "checkdone", then load the page again so it carries the latest-version line. The check only
+        asks Cudy's server; it never installs anything. Between checks the cached page is returned.
+        """
+        now = time.monotonic()
+        if self._firmware_check_html is not None and now - self._firmware_checked_at < max_age_seconds:
+            return self._firmware_check_html
+        # Record the attempt first, so a failing check waits for the next interval too.
+        self._firmware_checked_at = now
+        html = self._run_firmware_check()
+        if html:
+            self._firmware_check_html = html
+        return self._firmware_check_html or ""
+
+    def _run_firmware_check(self) -> str:
+        """Run one online firmware check; return the refreshed page or "" on failure."""
+        for page_path in ("admin/system/autoupgrade", "admin/setup"):
+            page = self.get(page_path, True)
+            check = _FIRMWARE_CHECK_POST_RE.search(page or "")
+            if not check:
+                continue
+            check_path = check.group("path").split("/cgi-bin/luci/", 1)[-1]
+            status_match = _FIRMWARE_CHECK_STATUS_RE.search(page)
+            reload_match = _FIRMWARE_CHECK_RELOAD_RE.search(page)
+            status_path = (
+                status_match.group("path").split("/cgi-bin/luci/", 1)[-1]
+                if status_match
+                else f"{check_path.rsplit('/', 1)[0]}/checkstatus/000000000000"
+            )
+            reload_path = (
+                f"{reload_match.group('path').split('/cgi-bin/luci/', 1)[-1]}?{reload_match.group('query')}"
+                if reload_match
+                else f"{page_path}?updatecheck=&nomodal="
+            )
+            referer = f"{self.base_url}/cgi-bin/luci/{page_path}"
+            response = self._luci_post(
+                check_path,
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": referer,
+                    "Origin": self.base_url,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                data=urllib.parse.urlencode({"token": check.group("token")}),
+                silent=True,
+            )
+            if response is None or not response.ok:
+                _LOGGER.debug("Firmware update check was refused by the router")
+                return ""
+            for _ in range(FIRMWARE_CHECK_POLLS):
+                time.sleep(FIRMWARE_CHECK_POLL_SECONDS)
+                status = (self.get(status_path, True) or "").strip()
+                if status == "checkdone":
+                    return self.get(reload_path, True)
+                if status == "timeout":
+                    _LOGGER.debug("Router could not reach Cudy's update server")
+                    return ""
+            _LOGGER.debug("Firmware update check did not finish in time")
+            return ""
+        return ""
 
     def set_wisp_setting(self, key: str, value: str | bool) -> tuple[int, str]:
         """Set a WISP configuration value."""

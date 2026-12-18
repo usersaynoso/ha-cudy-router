@@ -14,6 +14,7 @@ from .const import (
     MODULE_DATA_USAGE,
     MODULE_DEVICES,
     MODULE_DHCP,
+    MODULE_FIRMWARE_UPDATE,
     MODULE_LAN,
     MODULE_LOAD_BALANCING,
     MODULE_MESH,
@@ -66,6 +67,7 @@ from .parser_network import (
 from .parser_settings import (
     parse_auto_update_settings,
     parse_cellular_settings,
+    parse_firmware_update,
     parse_lan_settings,
     parse_vpn_settings,
     parse_wan_settings,
@@ -1023,6 +1025,17 @@ async def collect_router_data(
             if auto_update_settings:
                 data[MODULE_AUTO_UPDATE_SETTINGS] = auto_update_settings
                 break
+
+        # Online firmware check (issue #55). The router caches the result between checks.
+        check_firmware_update = getattr(router, "check_firmware_update", None)
+        if callable(check_firmware_update):
+            firmware_html = await hass.async_add_executor_job(check_firmware_update)
+            firmware_update = parse_firmware_update(firmware_html or "")
+            if not firmware_update.get("installed_version") and auto_update_html:
+                # No check has finished yet: still report the installed version from the plain page.
+                firmware_update = parse_firmware_update(auto_update_html)
+            if firmware_update.get("installed_version"):
+                data[MODULE_FIRMWARE_UPDATE] = firmware_update
 
     # Mesh devices - try multiple possible endpoints (silent since mesh is optional)
     if existing_feature(device_model, MODULE_MESH) is True:

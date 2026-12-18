@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -426,4 +427,62 @@ def parse_wireless_settings(
         if entry is not None:
             data[key] = entry
 
+    return data
+
+
+_FIRMWARE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-\d{8}-\d{6})?")
+_UP_TO_DATE_MARKERS = ("is the latest", "already the latest", "is up to date", "no new version", "no update")
+
+
+def _form_group_text(soup: BeautifulSoup, id_suffix: str) -> str | None:
+    """Return the text of the first form-group whose id ends with id_suffix."""
+    for group in soup.find_all("div", class_="form-group"):
+        group_id = group.get("id") or ""
+        if not group_id.endswith(id_suffix):
+            continue
+        # The router repeats each value for desktop and mobile layouts; read one copy.
+        value = group.find("p", class_="form-control-static") or group.find("p")
+        text = " ".join((value or group).get_text(" ").split())
+        if text:
+            return text
+    return None
+
+
+def parse_firmware_update(input_html: str) -> dict[str, Any]:
+    """Parse the online update section of the firmware page.
+
+    The latest-version line only appears after the router has run an online check.
+    Seen on a P5 (2.4.25): "The current version is the latest." when up to date. The
+    wording for an available update has not been captured from a real router yet, so any
+    other text in that line counts as an update, with the version taken from it if present.
+    """
+    soup = _soup(input_html)
+    data: dict[str, Any] = {}
+
+    installed = _form_group_text(soup, "-version")
+    if installed:
+        match = _FIRMWARE_VERSION_RE.search(installed)
+        data["installed_version"] = {"value": match.group(0) if match else installed}
+
+    latest_text = _form_group_text(soup, "latest_version")
+    if latest_text is None:
+        return data
+
+    data["latest_text"] = {"value": latest_text}
+    installed_version = (data.get("installed_version") or {}).get("value")
+    newer = [
+        version
+        for version in _FIRMWARE_VERSION_RE.findall(latest_text)
+        if version != installed_version and not (installed_version or "").startswith(version)
+    ]
+    lowered = latest_text.lower()
+    if newer:
+        data["update_available"] = {"value": True}
+        data["latest_version"] = {"value": newer[0]}
+    elif any(marker in lowered for marker in _UP_TO_DATE_MARKERS):
+        data["update_available"] = {"value": False}
+        data["latest_version"] = {"value": installed_version}
+    else:
+        data["update_available"] = {"value": True}
+        data["latest_version"] = {"value": None}
     return data

@@ -78,6 +78,7 @@ PLATFORMS: Final[list[Platform]] = [
     Platform.BUTTON,
     Platform.DEVICE_TRACKER,
     Platform.TEXT,
+    Platform.UPDATE,
 ]
 
 # Service constants
