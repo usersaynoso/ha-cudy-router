@@ -118,7 +118,7 @@ body:
       options:
         - Yes, I can test a pre-release on my router
         - Maybe, depending on what is involved
-        - No
+        - "No, I cannot test it"
     validations:
       required: true
 
