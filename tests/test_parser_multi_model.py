@@ -669,3 +669,29 @@ def test_modem_network_sensor_is_labelled_as_network_type() -> None:
 def test_get_signal_strength_returns_none_when_rssi_is_missing() -> None:
     """Missing RSSI should not emit a string sentinel into numeric signal handling."""
     assert parser.get_signal_strength(None) is None
+
+
+def test_modem_band_includes_every_secondary_carrier() -> None:
+    """A P5 on five-carrier aggregation lists four rows all labelled SCC."""
+    html = (FIXTURES / "modem" / "p5_five_carriers.html").read_text(encoding="utf-8")
+
+    band = parser.parse_modem_info(html)["band"]
+
+    assert band["value"] == "B7+B3+B3+B7+B78"
+    assert band["attributes"] == {
+        "pcc": "B7",
+        "scc1": "B3",
+        "scc2": "B3",
+        "scc3": "B7",
+        "scc4": "B78",
+    }
+
+
+def test_modem_band_keeps_all_four_scc_attributes_with_one_carrier() -> None:
+    html = (FIXTURES / "modem" / "p5_five_carriers.html").read_text(encoding="utf-8")
+    single = html.split('<tr id="cbi-table-22"')[0] + "</table>"
+
+    band = parser.parse_modem_info(single)["band"]
+
+    assert band["value"] == "B7"
+    assert band["attributes"] == {"pcc": "B7", "scc1": None, "scc2": None, "scc3": None, "scc4": None}

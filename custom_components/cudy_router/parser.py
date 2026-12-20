@@ -554,10 +554,15 @@ def parse_modem_info(input_html: str) -> dict[str, Any]:
         if (band_value and dl_bandwidth)
         else band_value  # Use band_value directly if no bandwidth
     )
-    scc1 = raw_data.get("SCC") or raw_data.get("SCC1")
-    scc2 = raw_data.get("SCC2")
-    scc3 = raw_data.get("SCC3")
-    scc4 = raw_data.get("SCC4")
+    # Secondary carriers arrive as SCC, SCC2, SCC3... (repeated "SCC" labels are
+    # numbered by add_unique). Read every one, so 4+ carrier aggregation is not cut short.
+    secondary_carriers = [raw_data.get("SCC") or raw_data.get("SCC1")]
+    scc_index = 2
+    while f"SCC{scc_index}" in raw_data:
+        secondary_carriers.append(raw_data[f"SCC{scc_index}"])
+        scc_index += 1
+    secondary_carriers.extend([None] * (4 - len(secondary_carriers)))
+    secondary_bands = [get_band(carrier) for carrier in secondary_carriers]
 
     session_upload = None
     session_download = None
@@ -584,19 +589,13 @@ def parse_modem_info(input_html: str) -> dict[str, Any]:
         "sinr": {"value": as_int(raw_data.get("SINR"))},
         "sim": {"value": get_sim_value(input_html)},
         "band": {
-            "value": "+".join(
-                filter(
-                    None,
-                    (get_band(pcc), get_band(scc1), get_band(scc2), get_band(scc3)),
-                )
-            )
-            or None,
+            "value": "+".join(filter(None, (get_band(pcc), *secondary_bands))) or None,
             "attributes": {
                 "pcc": get_band(pcc),
-                "scc1": get_band(scc1),
-                "scc2": get_band(scc2),
-                "scc3": get_band(scc3),
-                "scc4": get_band(scc4),
+                **{
+                    f"scc{index}": band
+                    for index, band in enumerate(secondary_bands, start=1)
+                },
             },
         },
         "cell": {
