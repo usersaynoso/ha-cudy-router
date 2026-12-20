@@ -8,11 +8,13 @@ import json
 import logging
 import re
 import ssl
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime
 from http.cookies import SimpleCookie
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import requests
@@ -22,6 +24,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from .bs4_compat import BeautifulSoup
+from .parser_settings import (
+    CELLULAR_BAND_FIELDS,
+    CELLULAR_BAND_SELECTION_FIELD,
+    parse_cellular_band_groups,
+)
 from .router_data import collect_router_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -198,6 +205,67 @@ def _rsa_oaep_encrypt_b64(public_key_b64: str, plaintext: str) -> str:
     return base64.b64encode(ciphertext).decode("ascii")
 
 
+def _normalize_band(band: object) -> str:
+    """Turn ``B8``, ``n78``, ``8`` or ``"08"`` into the router's band value (``8``, ``78``)."""
+    text = str(band).strip().upper()
+    if text[:1] in {"B", "N"}:
+        text = text[1:]
+    text = text.strip()
+    return str(int(text)) if text.isdigit() else text
+
+
+def _band_sort_key(band: str) -> tuple[int, str]:
+    """Sort band values numerically where possible."""
+    return (int(band), "") if band.isdigit() else (10**6, band)
+
+
+def _band_group_label(group: str) -> str:
+    """Return the user-facing name for a band group."""
+    return "5G" if group == "nr5g_bands" else "LTE"
+
+
+def cellular_band_request(
+    *,
+    lte_bands: Iterable[object] | None = None,
+    nr5g_bands: Iterable[object] | None = None,
+    enable: Iterable[object] | None = None,
+    disable: Iterable[object] | None = None,
+) -> tuple[dict[str, list[str]], dict[str, dict[str, bool]]]:
+    """Turn ``set_cellular_bands`` service data into ``update_cellular_bands`` arguments.
+
+    ``lte_bands``/``nr5g_bands`` replace a group's allowed list. ``enable`` and
+    ``disable`` take prefixed bands (``B8`` for LTE, ``N78`` for 5G) so one list
+    can cover both groups. Raises ValueError for an unprefixed or empty request.
+    """
+    selections: dict[str, list[str]] = {}
+    if lte_bands is not None:
+        selections["lte_bands"] = [_normalize_band(band) for band in lte_bands]
+    if nr5g_bands is not None:
+        selections["nr5g_bands"] = [_normalize_band(band) for band in nr5g_bands]
+
+    changes: dict[str, dict[str, bool]] = {}
+    for bands, enabled in ((enable, True), (disable, False)):
+        for band in bands or []:
+            text = str(band).strip().upper()
+            if text.startswith("B"):
+                group = "lte_bands"
+            elif text.startswith("N"):
+                group = "nr5g_bands"
+            else:
+                raise ValueError(
+                    f"Band '{band}' needs a prefix: B for LTE (B8) or N for 5G (N78)"
+                )
+            normalized = _normalize_band(text)
+            previous = changes.get(group, {}).get(normalized)
+            if previous is not None and previous != enabled:
+                raise ValueError(f"Band '{band}' is listed under both enable and disable")
+            changes.setdefault(group, {})[normalized] = enabled
+
+    if not selections and not changes:
+        raise ValueError("Give at least one of lte_bands, nr5g_bands, enable or disable")
+    return selections, changes
+
+
 def _extract_hidden(html: str, name: str) -> str:
     """Extract value from hidden input field."""
     match = re.search(r'name="%s"[^>]*value="([^"]*)"' % re.escape(name), html)
@@ -335,6 +403,8 @@ class CudyRouter:
         self.strict_https = bool(strict_https)
         self.certificate_fingerprint = normalize_certificate_fingerprint(certificate_fingerprint)
         self._session: requests.Session | None = None
+        # Serialises band-selection writes so two quick toggles cannot overwrite each other.
+        self._cellular_band_lock = threading.Lock()
         # Why the most recent authenticate() call failed, or None if it worked.
         self.last_auth_failure: str | None = None
         self._auth_reached_router = False
@@ -1356,8 +1426,14 @@ class CudyRouter:
         *,
         submit_hint: str = "save",
         referer: str | None = None,
+        payload_transform: Callable[[str, dict[str, Any]], tuple[int, str] | None] | None = None,
     ) -> tuple[int, str]:
-        """Submit a router form using its current values plus targeted overrides."""
+        """Submit a router form using its current values plus targeted overrides.
+
+        ``payload_transform`` receives the fetched page HTML and the payload after
+        overrides, and may edit the payload in place. Returning a result tuple
+        stops before submitting and returns it unchanged.
+        """
         headers = {
             "User-Agent": "Mozilla/5.0",
             "Referer": referer or f"{self.base_url}/cgi-bin/luci/admin",
@@ -1375,6 +1451,10 @@ class CudyRouter:
         if "timeclock" in payload:
             payload["timeclock"] = str(int(time.time()))
         payload.update(overrides)
+        if payload_transform is not None:
+            early_result = payload_transform(resp.text, payload)
+            if early_result is not None:
+                return early_result
 
         post_resp = self._luci_post(
             action_path,
@@ -1608,6 +1688,78 @@ class CudyRouter:
             {field_name: serializer(value)},
             referer=f"{self.base_url}/cgi-bin/luci/admin/network/gcom/config",
         )
+
+    def set_cellular_band(self, group: str, band: str, enabled: bool) -> tuple[int, str]:
+        """Allow or block one LTE or 5G band, leaving every other band as it is."""
+        return self.update_cellular_bands(changes={group: {band: enabled}})
+
+    def update_cellular_bands(
+        self,
+        *,
+        selections: Mapping[str, Iterable[str]] | None = None,
+        changes: Mapping[str, Mapping[str, bool]] | None = None,
+    ) -> tuple[int, str]:
+        """Change the allowed LTE and 5G bands with a single Save & Apply.
+
+        ``selections`` replaces a group's allowed bands outright; ``changes`` then
+        turns individual bands on or off. Groups are ``lte_bands`` and
+        ``nr5g_bands``; bands may be written as ``8``, ``B8`` or ``n78``. Each
+        group must keep at least one band. Applying restarts the modem, so the
+        call returns early without submitting when nothing would change.
+        """
+        selections = dict(selections or {})
+        changes = dict(changes or {})
+        for group in (*selections, *changes):
+            if group not in CELLULAR_BAND_FIELDS:
+                return 0, f"Unknown band group: {group}"
+        if not selections and not changes:
+            return 0, "No band changes requested"
+
+        def transform(html: str, payload: dict[str, Any]) -> tuple[int, str] | None:
+            groups = parse_cellular_band_groups(html)
+            changed = False
+            for group, field_name in CELLULAR_BAND_FIELDS.items():
+                if group not in selections and group not in changes:
+                    continue
+                label = _band_group_label(group)
+                offered = groups.get(group)
+                if offered is None:
+                    return 0, f"This router does not offer {label} band selection"
+                available = offered["available"]
+                current = set(offered["selected"])
+
+                wanted = set(current)
+                if group in selections:
+                    wanted = {_normalize_band(band) for band in selections[group]}
+                for band, enabled in changes.get(group, {}).items():
+                    normalized = _normalize_band(band)
+                    if enabled:
+                        wanted.add(normalized)
+                    else:
+                        wanted.discard(normalized)
+
+                unknown = sorted(wanted - set(available), key=_band_sort_key)
+                if unknown:
+                    return 0, f"{label} band(s) not offered by this router: {', '.join(unknown)}"
+                if not wanted:
+                    return 0, f"At least one {label} band must stay allowed"
+
+                payload[field_name] = [band for band in available if band in wanted]
+                changed = changed or wanted != current
+
+            if not changed:
+                return 200, "Bands already set; nothing to apply."
+            # Band lists only take effect while band selection is switched on.
+            payload[CELLULAR_BAND_SELECTION_FIELD] = "1"
+            return None
+
+        with self._cellular_band_lock:
+            return self._submit_form(
+                "admin/network/gcom/config/apn",
+                {},
+                referer=f"{self.base_url}/cgi-bin/luci/admin/network/gcom/config",
+                payload_transform=transform,
+            )
 
     def set_vpn_setting(self, key: str, value: str | bool) -> tuple[int, str]:
         """Set a VPN configuration value."""

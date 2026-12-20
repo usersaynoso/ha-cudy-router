@@ -57,7 +57,12 @@ from .device_tracking import (
     tracker_allowed_macs,
 )
 from .model_names import resolve_model_name
-from .router import AUTH_FAILURE_CERTIFICATE, AUTH_FAILURE_UNREACHABLE, CudyRouter
+from .router import (
+    AUTH_FAILURE_CERTIFICATE,
+    AUTH_FAILURE_UNREACHABLE,
+    CudyRouter,
+    cellular_band_request,
+)
 from .sms import (
     SMS_FOLDERS,
     SmsReceivedTracker,
@@ -85,6 +90,7 @@ PLATFORMS: Final[list[Platform]] = [
 SERVICE_REBOOT: Final = "reboot_router"
 SERVICE_RESTART_5G: Final = "restart_5g_connection"
 SERVICE_SWITCH_BAND: Final = "switch_5g_band"
+SERVICE_SET_CELLULAR_BANDS: Final = "set_cellular_bands"
 SERVICE_SEND_SMS: Final = "send_sms"
 SERVICE_SEND_AT_COMMAND: Final = "send_at_command"
 SERVICE_GENERATE_DEBUG_REPORT: Final = "generate_debug_report"
@@ -93,6 +99,10 @@ SERVICE_DELETE_SMS: Final = "delete_sms"
 
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_BAND: Final = "band"
+ATTR_LTE_BANDS: Final = "lte_bands"
+ATTR_NR5G_BANDS: Final = "nr5g_bands"
+ATTR_ENABLE: Final = "enable"
+ATTR_DISABLE: Final = "disable"
 ATTR_PHONE_NUMBER: Final = "phone_number"
 ATTR_MESSAGE: Final = "message"
 ATTR_COMMAND: Final = "command"
@@ -119,6 +129,18 @@ SERVICE_SWITCH_BAND_SCHEMA: Final = vol.Schema(
     {
         vol.Optional(ATTR_ENTRY_ID): cv.string,
         vol.Required(ATTR_BAND): cv.string,
+    }
+)
+
+_BAND_LIST = vol.All(cv.ensure_list, [vol.Coerce(str)])
+
+SERVICE_SET_CELLULAR_BANDS_SCHEMA: Final = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_LTE_BANDS): _BAND_LIST,
+        vol.Optional(ATTR_NR5G_BANDS): _BAND_LIST,
+        vol.Optional(ATTR_ENABLE): _BAND_LIST,
+        vol.Optional(ATTR_DISABLE): _BAND_LIST,
     }
 )
 
@@ -410,6 +432,30 @@ async def _async_setup_services(hass: HomeAssistant) -> None:
         band = call.data[ATTR_BAND]
         await hass.async_add_executor_job(coordinator.api.switch_5g_band, band)
 
+    async def handle_set_cellular_bands(call: ServiceCall) -> None:
+        """Change several allowed LTE/5G bands with one Save & Apply."""
+        coordinator = _get_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+        if not coordinator:
+            raise HomeAssistantError("No Cudy Router coordinator found")
+        try:
+            selections, changes = cellular_band_request(
+                lte_bands=call.data.get(ATTR_LTE_BANDS),
+                nr5g_bands=call.data.get(ATTR_NR5G_BANDS),
+                enable=call.data.get(ATTR_ENABLE),
+                disable=call.data.get(ATTR_DISABLE),
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        status, message = await hass.async_add_executor_job(
+            lambda: coordinator.api.update_cellular_bands(
+                selections=selections,
+                changes=changes,
+            )
+        )
+        if status not in (200, 302):
+            raise HomeAssistantError(f"Could not change cellular bands: {message}")
+        await coordinator.async_request_refresh()
+
     async def handle_send_sms(call: ServiceCall) -> None:
         """Handle the send SMS service call."""
         coordinator = _get_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
@@ -515,6 +561,12 @@ async def _async_setup_services(hass: HomeAssistant) -> None:
     )
 
     _register_service_once(
+        SERVICE_SET_CELLULAR_BANDS,
+        handle_set_cellular_bands,
+        SERVICE_SET_CELLULAR_BANDS_SCHEMA,
+    )
+
+    _register_service_once(
         SERVICE_SEND_SMS,
         handle_send_sms,
         SERVICE_SEND_SMS_SCHEMA,
@@ -560,6 +612,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 SERVICE_REBOOT,
                 SERVICE_RESTART_5G,
                 SERVICE_SWITCH_BAND,
+                SERVICE_SET_CELLULAR_BANDS,
                 SERVICE_SEND_SMS,
                 SERVICE_SEND_AT_COMMAND,
                 SERVICE_GENERATE_DEBUG_REPORT,

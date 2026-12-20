@@ -344,6 +344,16 @@ def _ensure_homeassistant_stub() -> None:
         entity_registry_module.async_get = lambda hass: entity_registry_module._registry
         sys.modules["homeassistant.helpers.entity_registry"] = entity_registry_module
 
+    exceptions_module = sys.modules.get("homeassistant.exceptions")
+    if exceptions_module is None:
+        exceptions_module = types.ModuleType("homeassistant.exceptions")
+
+        class HomeAssistantError(Exception):
+            """Stub of Home Assistant's base error."""
+
+        exceptions_module.HomeAssistantError = HomeAssistantError
+        sys.modules["homeassistant.exceptions"] = exceptions_module
+
 
 def load_cudy_module(module_name: str):
     """Load a custom_components.cudy_router module directly from disk."""

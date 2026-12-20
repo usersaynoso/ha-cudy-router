@@ -157,6 +157,32 @@
         }
       }
     },
+    "set_cellular_bands": {
+      "name": "Définir les bandes cellulaires",
+      "description": "Choisit les bandes LTE et 5G que le modem peut utiliser, en un seul enregistrement. Chaque changement redémarre la connexion mobile pendant environ 15 secondes.",
+      "fields": {
+        "entry_id": {
+          "name": "ID de l'entrée de configuration",
+          "description": "L'ID de l'entrée de configuration du routeur (facultatif si un seul routeur est configuré)."
+        },
+        "enable": {
+          "name": "Autoriser des bandes",
+          "description": "Bandes à autoriser, préfixées B pour la LTE ou N pour la 5G (ex. B8, N78). Les autres bandes restent inchangées."
+        },
+        "disable": {
+          "name": "Bloquer des bandes",
+          "description": "Bandes à bloquer, préfixées B pour la LTE ou N pour la 5G (ex. B20). Les autres bandes restent inchangées."
+        },
+        "lte_bands": {
+          "name": "Bandes LTE exactes",
+          "description": "Remplace les bandes LTE autorisées par exactement cette liste."
+        },
+        "nr5g_bands": {
+          "name": "Bandes 5G exactes",
+          "description": "Remplace les bandes 5G autorisées par exactement cette liste."
+        }
+      }
+    },
     "send_sms": {
       "name": "Envoyer des SMS",
       "description": "Envoie un message SMS via le modem cellulaire du routeur.",

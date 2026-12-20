@@ -10,6 +10,7 @@ from homeassistant.components.switch import SwitchEntity, SwitchEntityDescriptio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_MODEL
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_registry import async_get as async_get_entity_registry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -30,6 +31,7 @@ from .const import (
 )
 from .coordinator import CudyRouterDataUpdateCoordinator
 from .device_info import (
+    async_cleanup_stale_band_entities,
     async_cleanup_stale_client_entities,
     async_cleanup_stale_client_switch_entities,
     async_cleanup_stale_mesh_entities,
@@ -47,6 +49,7 @@ from .device_tracking import (
     normalize_mac,
 )
 from .features import module_available
+from .parser_settings import CELLULAR_BAND_FIELDS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -201,6 +204,10 @@ async def async_setup_entry(
         else:
             _remove_router_setting_entity(description)
 
+    entities.extend(
+        _cellular_band_switches(hass, config_entry, coordinator, router_name, device_model)
+    )
+
     mesh_data = coordinator.data.get(MODULE_MESH, {}) if coordinator.data else {}
     # The main-router LED switch is offered whenever the mesh module is
     # available. We do NOT require ``main_router_led_status`` to be reported:
@@ -316,6 +323,118 @@ async def async_setup_entry(
         )
 
     async_add_entities(entities)
+
+
+def cellular_band_unique_id_prefix(entry_id: str) -> str:
+    """Return the unique-ID prefix shared by all band-selection switches."""
+    return f"{entry_id}-{MODULE_CELLULAR_SETTINGS}-band-"
+
+
+def _cellular_band_switches(
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    coordinator: CudyRouterDataUpdateCoordinator,
+    router_name: str,
+    device_model: str,
+) -> list[SwitchEntity]:
+    """Create one switch per band the router's cellular settings page offers."""
+    prefix = cellular_band_unique_id_prefix(config_entry.entry_id)
+    if not module_available(device_model, MODULE_CELLULAR_SETTINGS, coordinator.data):
+        async_cleanup_stale_band_entities(hass, config_entry, prefix, set())
+        return []
+
+    cellular_data = (coordinator.data or {}).get(MODULE_CELLULAR_SETTINGS)
+    if not isinstance(cellular_data, dict) or not cellular_data:
+        # The settings page did not load this time; keep whatever switches exist.
+        return []
+
+    entities: list[SwitchEntity] = []
+    active_unique_ids: set[str] = set()
+    for group in CELLULAR_BAND_FIELDS:
+        group_data = cellular_data.get(group)
+        if not isinstance(group_data, dict):
+            continue
+        for band in group_data.get("available") or []:
+            entity = CudyCellularBandSwitch(coordinator, router_name, group, str(band))
+            active_unique_ids.add(entity._attr_unique_id)
+            entities.append(entity)
+
+    async_cleanup_stale_band_entities(hass, config_entry, prefix, active_unique_ids)
+    return entities
+
+
+class CudyCellularBandSwitch(
+    CoordinatorEntity[CudyRouterDataUpdateCoordinator], SwitchEntity
+):
+    """Allow or block one LTE or 5G band in the router's band selection.
+
+    Off by default: a router can offer 30 bands and most people never touch them.
+    """
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(
+        self,
+        coordinator: CudyRouterDataUpdateCoordinator,
+        router_name: str,
+        group: str,
+        band: str,
+    ) -> None:
+        """Initialize the band switch."""
+        super().__init__(coordinator)
+        self._group = group
+        self._band = band
+        is_5g = group == "nr5g_bands"
+        self._attr_name = f"5G band N{band}" if is_5g else f"LTE band B{band}"
+        self._attr_icon = "mdi:signal-5g" if is_5g else "mdi:signal-4g"
+        self._attr_unique_id = (
+            f"{cellular_band_unique_id_prefix(coordinator.config_entry.entry_id)}{group}-{band}"
+        )
+        self._attr_device_info = build_router_device_info(coordinator)
+
+    def _group_data(self) -> dict[str, Any]:
+        """Return the latest band-group payload."""
+        if not self.coordinator.data:
+            return {}
+        group_data = self.coordinator.data.get(MODULE_CELLULAR_SETTINGS, {}).get(self._group)
+        return group_data if isinstance(group_data, dict) else {}
+
+    @property
+    def available(self) -> bool:
+        """Report available while the router still offers this band."""
+        if not getattr(self.coordinator, "last_update_success", True):
+            return False
+        return self._band in (self._group_data().get("available") or [])
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether this band is currently allowed."""
+        group_data = self._group_data()
+        if not group_data:
+            return None
+        return self._band in (group_data.get("selected") or [])
+
+    async def _set_value(self, value: bool) -> None:
+        """Write the band change and refresh."""
+        status, message = await self.hass.async_add_executor_job(
+            self.coordinator.api.set_cellular_band,
+            self._group,
+            self._band,
+            value,
+        )
+        if status not in (200, 302):
+            raise HomeAssistantError(f"Could not change {self._attr_name}: {message}")
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Allow the band."""
+        await self._set_value(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Block the band."""
+        await self._set_value(False)
 
 
 class CudyRouterSettingSwitch(

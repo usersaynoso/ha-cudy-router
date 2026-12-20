@@ -113,6 +113,7 @@ Entity availability depends on the router model and firmware. Not every router e
 - **Connected client devices:** IP address, connection type, signal, online time, internet access, DNS filter, VPN control, and optional tracking. On a mesh, trackers show which node the client is on as `mesh_node` (and `mesh_node_mac` for a satellite).
 - **Guest Wi-Fi (optional):** with **Track guest Wi-Fi clients** on, a guest client count (with guest hostnames as attributes) and a **Guests present** occupancy sensor for "nobody home" automations. A guest has to appear in both the router's device list and its ARP table to count, because the router keeps departed guests in its device list for several minutes.
 - **SMS panel:** SMS-capable routers expose an admin-only sidebar panel at `/cudy-router-sms` for inbox, outbox, replies, and composing SMS messages.
+- **Cellular band selection (4G/5G models whose settings page has a band picker):** one switch per LTE band (`LTE band B8`) and 5G band (`5G band N78`) the router offers, showing whether the modem may use it. They are disabled by default; enable the ones you want under the router device's entities. Each change saves and applies the router's own settings and restarts the mobile connection for about 15 seconds, and the last band in each list cannot be switched off. To change several bands with one restart, use `cudy_router.set_cellular_bands`. The bands actually in use are shown by the existing band sensor.
 - **WISP (supported models):** a **WISP scan** button, a **WISP network** picker, a write-only **WISP password** field, and a **WISP connect** button.
 
 <details>
@@ -130,7 +131,8 @@ Entity availability depends on the router model and firmware. Not every router e
 
 - `cudy_router.reboot_router`
 - `cudy_router.restart_5g_connection`
-- `cudy_router.switch_5g_band`
+- `cudy_router.switch_5g_band` (network mode: auto, LTE only, 5G NSA)
+- `cudy_router.set_cellular_bands` (allowed LTE/5G bands in one save: `enable: [B8, N78]`, `disable: [B20]`, or exact `lte_bands` / `nr5g_bands` lists)
 - `cudy_router.send_sms`
 - `cudy_router.get_sms` (returns messages with their full text as a response)
 - `cudy_router.delete_sms` (deletes messages by their `cfg` id)

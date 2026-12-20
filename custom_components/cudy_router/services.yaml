@@ -68,6 +68,53 @@ switch_5g_band:
       selector:
         text:
 
+set_cellular_bands:
+  name: Set cellular bands
+  description: >-
+    Choose which LTE and 5G bands the modem may use, in one save. Each change
+    restarts the mobile connection for about 15 seconds. Each list must keep at
+    least one band.
+  fields:
+    enable:
+      name: Allow bands
+      description: Bands to allow, prefixed B for LTE or N for 5G. Other bands stay as they are.
+      required: false
+      example: '["B8", "N78"]'
+      selector:
+        text:
+          multiple: true
+    disable:
+      name: Block bands
+      description: Bands to block, prefixed B for LTE or N for 5G. Other bands stay as they are.
+      required: false
+      example: '["B20"]'
+      selector:
+        text:
+          multiple: true
+    lte_bands:
+      name: Exact LTE bands
+      description: Replace the allowed LTE bands with exactly this list.
+      required: false
+      example: '["1", "3", "7", "20"]'
+      selector:
+        text:
+          multiple: true
+    nr5g_bands:
+      name: Exact 5G bands
+      description: Replace the allowed 5G bands with exactly this list.
+      required: false
+      example: '["78"]'
+      selector:
+        text:
+          multiple: true
+    entry_id:
+      name: Config entry ID
+      description: Optional config entry id to target a specific router instance
+      required: false
+      example: "abcd1234"
+      selector:
+        text:
+
 send_at_command:
   name: Send AT command
   description: Send an AT command to the modem via the router's web UI. The result will be logged.

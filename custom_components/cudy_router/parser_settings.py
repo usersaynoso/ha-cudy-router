@@ -206,7 +206,48 @@ def parse_cellular_settings(input_html: str) -> dict[str, Any]:
         if entry is not None:
             data[key] = entry
 
+    for key, group in _cellular_band_groups(soup).items():
+        data[key] = {
+            "value": ",".join(group["selected"]),
+            "available": group["available"],
+            "selected": group["selected"],
+        }
+
     return data
+
+
+# Band-selection checkbox groups on admin/network/gcom/config/apn. The 5G list
+# drives both the SA and NSA band configuration on the modem.
+CELLULAR_BAND_FIELDS: dict[str, str] = {
+    "lte_bands": "cbid.network.4g.ltebands",
+    "nr5g_bands": "cbid.network.4g.nr5g_sabands",
+}
+CELLULAR_BAND_SELECTION_FIELD = "cbid.network.4g.selband"
+
+
+def _cellular_band_groups(soup: BeautifulSoup) -> dict[str, dict[str, list[str]]]:
+    """Return the offered and ticked bands for each band-selection group."""
+    groups: dict[str, dict[str, list[str]]] = {}
+    for key, field_name in CELLULAR_BAND_FIELDS.items():
+        available: list[str] = []
+        selected: list[str] = []
+        for field in soup.find_all("input", attrs={"name": field_name}):
+            if (field.get("type") or "").lower() != "checkbox":
+                continue
+            value = (field.get("value") or "").strip()
+            if not value or value in available:
+                continue
+            available.append(value)
+            if field.has_attr("checked"):
+                selected.append(value)
+        if available:
+            groups[key] = {"available": available, "selected": selected}
+    return groups
+
+
+def parse_cellular_band_groups(input_html: str) -> dict[str, dict[str, list[str]]]:
+    """Parse the band-selection checkbox groups from the cellular settings page."""
+    return _cellular_band_groups(_soup(input_html))
 
 
 def parse_vpn_settings(input_html: str) -> dict[str, Any]:

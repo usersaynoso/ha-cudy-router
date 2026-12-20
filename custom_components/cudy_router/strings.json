@@ -159,6 +159,32 @@
         }
       }
     },
+    "set_cellular_bands": {
+      "name": "Set cellular bands",
+      "description": "Chooses which LTE and 5G bands the modem may use, in one save. Each change restarts the mobile connection for about 15 seconds.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "The config entry ID of the router (optional if only one router is configured)."
+        },
+        "enable": {
+          "name": "Allow bands",
+          "description": "Bands to allow, prefixed B for LTE or N for 5G (e.g. B8, N78). Other bands stay as they are."
+        },
+        "disable": {
+          "name": "Block bands",
+          "description": "Bands to block, prefixed B for LTE or N for 5G (e.g. B20). Other bands stay as they are."
+        },
+        "lte_bands": {
+          "name": "Exact LTE bands",
+          "description": "Replace the allowed LTE bands with exactly this list."
+        },
+        "nr5g_bands": {
+          "name": "Exact 5G bands",
+          "description": "Replace the allowed 5G bands with exactly this list."
+        }
+      }
+    },
     "send_sms": {
       "name": "Send SMS",
       "description": "Sends an SMS message via the router's cellular modem.",

@@ -157,6 +157,32 @@
                 }
             }
         },
+        "set_cellular_bands": {
+            "name": "Definir bandas celulares",
+            "description": "Escolhe as bandas LTE e 5G que o modem pode usar, numa única gravação. Cada alteração reinicia a ligação móvel durante cerca de 15 segundos.",
+            "fields": {
+                "entry_id": {
+                    "name": "ID da entrada de configuração",
+                    "description": "O ID da entrada de configuração do router (opcional se apenas um router estiver configurado)."
+                },
+                "enable": {
+                    "name": "Permitir bandas",
+                    "description": "Bandas a permitir, com prefixo B para LTE ou N para 5G (ex. B8, N78). As outras bandas ficam como estão."
+                },
+                "disable": {
+                    "name": "Bloquear bandas",
+                    "description": "Bandas a bloquear, com prefixo B para LTE ou N para 5G (ex. B20). As outras bandas ficam como estão."
+                },
+                "lte_bands": {
+                    "name": "Bandas LTE exatas",
+                    "description": "Substitui as bandas LTE permitidas exatamente por esta lista."
+                },
+                "nr5g_bands": {
+                    "name": "Bandas 5G exatas",
+                    "description": "Substitui as bandas 5G permitidas exatamente por esta lista."
+                }
+            }
+        },
         "send_sms": {
             "name": "Enviar SMS",
             "description": "Envia uma mensagem SMS através do modem móvel do router.",

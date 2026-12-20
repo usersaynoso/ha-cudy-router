@@ -279,6 +279,24 @@ def async_cleanup_stale_mesh_entities(
         entity_registry.async_remove(entry.entity_id)
 
 
+def async_cleanup_stale_band_entities(
+    hass: HomeAssistant,
+    config_entry: Any,
+    prefix: str,
+    active_unique_ids: set[str],
+) -> None:
+    """Remove band-selection switches whose band the router no longer offers."""
+    entity_registry = async_get_entity_registry(hass)
+    for entry in _own_registry_entries(entity_registry, config_entry):
+        if _entity_domain(entry) != "switch":
+            continue
+        if not entry.unique_id.startswith(prefix):
+            continue
+        if entry.unique_id in active_unique_ids:
+            continue
+        entity_registry.async_remove(entry.entity_id)
+
+
 def async_cleanup_stale_client_entities(
     hass: HomeAssistant,
     config_entry: Any,

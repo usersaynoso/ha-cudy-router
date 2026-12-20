@@ -9,6 +9,7 @@ from homeassistant.const import CONF_MODEL
 
 from .const import (
     DOMAIN,
+    MODULE_CELLULAR_SETTINGS,
     MODULE_DEVICES,
     MODULE_MESH,
     MODULE_MODEM,
@@ -53,7 +54,8 @@ from .sensor_descriptions import (
     WAN_INTERFACE_SENSOR_TYPES,
     CudyRouterSensorEntityDescription,
 )
-from .switch import ROUTER_SETTING_SWITCHES
+from .parser_settings import CELLULAR_BAND_FIELDS
+from .switch import ROUTER_SETTING_SWITCHES, cellular_band_unique_id_prefix
 
 ValueTransform = Callable[[str, Any], Any]
 
@@ -714,6 +716,31 @@ def _setting_candidates(
                     else None,
                 )
             )
+
+    cellular_data = _module_data(data, MODULE_CELLULAR_SETTINGS)
+    if module_available(device_model, MODULE_CELLULAR_SETTINGS, data):
+        prefix = cellular_band_unique_id_prefix(entry_id)
+        for group in CELLULAR_BAND_FIELDS:
+            group_data = cellular_data.get(group)
+            if not isinstance(group_data, Mapping):
+                continue
+            selected = set(group_data.get("selected") or [])
+            for band in group_data.get("available") or []:
+                label = f"5G band N{band}" if group == "nr5g_bands" else f"LTE band B{band}"
+                candidates.append(
+                    _candidate(
+                        registry=registry,
+                        seen_unique_ids=seen_unique_ids,
+                        domain="switch",
+                        platform=DOMAIN,
+                        unique_id=f"{prefix}{group}-{band}",
+                        name=label,
+                        module=MODULE_CELLULAR_SETTINGS,
+                        key=f"{group}:{band}",
+                        source="coordinator_data",
+                        sample_value=str(band) in selected,
+                    )
+                )
     return candidates
 
 

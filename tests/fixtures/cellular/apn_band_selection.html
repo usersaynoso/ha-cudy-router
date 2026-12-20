@@ -1,0 +1,50 @@
+<!-- Trimmed from a Cudy P5 (firmware 2.4.x) cellular settings page; all values are made up. -->
+<form class="form-horizontal" role="form" method="post" name="cbi" action="/cgi-bin/luci/admin/network/gcom/config/apn" enctype="multipart/form-data">
+  <input type="hidden" name="token" value="page-token" />
+  <input type="hidden" name="timeclock" value="" />
+  <input type="hidden" name="cbi.submit" value="1" />
+  <input type="hidden" value="1" name="cbi.cbe.network.4g.disabled" />
+  <input type="hidden" id="cbid.network.4g.disabled" name="cbid.network.4g.disabled" value="0" />
+  <select id="cbid.network.4g.service" name="cbid.network.4g.service">
+    <option value="all" selected="selected">Auto</option>
+    <option value="lte">LTE only</option>
+  </select>
+  <input type="text" id="cbid.network.4g.apn1" name="cbid.network.4g.apn1" value="internet.example" />
+  <input type="password" id="cbid.network.4g.password1" name="cbid.network.4g.password1" value="not-a-real-secret" />
+  <input type="hidden" value="1" name="cbi.cbe.network.4g.selband" />
+  <input type="hidden" id="cbid.network.4g.selband" name="cbid.network.4g.selband" value="0" />
+  <div class="form-group" id="cbi-network-4g-nr5g_sabands">
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)"class="required" id="cbid.network.4g.nr5g_sabands1" name="cbid.network.4g.nr5g_sabands" value="1" checked="checked" /><label for="cbid.network.4g.nr5g_sabands1">N1</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands2" name="cbid.network.4g.nr5g_sabands" value="3" checked="checked" /><label for="cbid.network.4g.nr5g_sabands2">N3</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands3" name="cbid.network.4g.nr5g_sabands" value="5" checked="checked" /><label for="cbid.network.4g.nr5g_sabands3">N5</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands4" name="cbid.network.4g.nr5g_sabands" value="7" checked="checked" /><label for="cbid.network.4g.nr5g_sabands4">N7</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands5" name="cbid.network.4g.nr5g_sabands" value="8" checked="checked" /><label for="cbid.network.4g.nr5g_sabands5">N8</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands6" name="cbid.network.4g.nr5g_sabands" value="20" checked="checked" /><label for="cbid.network.4g.nr5g_sabands6">N20</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands7" name="cbid.network.4g.nr5g_sabands" value="28" checked="checked" /><label for="cbid.network.4g.nr5g_sabands7">N28</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands8" name="cbid.network.4g.nr5g_sabands" value="38" checked="checked" /><label for="cbid.network.4g.nr5g_sabands8">N38</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands9" name="cbid.network.4g.nr5g_sabands" value="40" checked="checked" /><label for="cbid.network.4g.nr5g_sabands9">N40</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands10" name="cbid.network.4g.nr5g_sabands" value="41" checked="checked" /><label for="cbid.network.4g.nr5g_sabands10">N41</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands11" name="cbid.network.4g.nr5g_sabands" value="71" checked="checked" /><label for="cbid.network.4g.nr5g_sabands11">N71</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands12" name="cbid.network.4g.nr5g_sabands" value="75" /><label for="cbid.network.4g.nr5g_sabands12">N75</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands13" name="cbid.network.4g.nr5g_sabands" value="76" /><label for="cbid.network.4g.nr5g_sabands13">N76</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands14" name="cbid.network.4g.nr5g_sabands" value="77" checked="checked" /><label for="cbid.network.4g.nr5g_sabands14">N77</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.nr5g_sabands15" name="cbid.network.4g.nr5g_sabands" value="78" checked="checked" /><label for="cbid.network.4g.nr5g_sabands15">N78</label>
+  </div>
+  <div class="form-group" id="cbi-network-4g-ltebands">
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)"class="required" id="cbid.network.4g.ltebands1" name="cbid.network.4g.ltebands" value="1" checked="checked" /><label for="cbid.network.4g.ltebands1">B1</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands2" name="cbid.network.4g.ltebands" value="3" checked="checked" /><label for="cbid.network.4g.ltebands2">B3</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands3" name="cbid.network.4g.ltebands" value="5" checked="checked" /><label for="cbid.network.4g.ltebands3">B5</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands4" name="cbid.network.4g.ltebands" value="7" checked="checked" /><label for="cbid.network.4g.ltebands4">B7</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands5" name="cbid.network.4g.ltebands" value="8" checked="checked" /><label for="cbid.network.4g.ltebands5">B8</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands6" name="cbid.network.4g.ltebands" value="20" checked="checked" /><label for="cbid.network.4g.ltebands6">B20</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands7" name="cbid.network.4g.ltebands" value="28" checked="checked" /><label for="cbid.network.4g.ltebands7">B28</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands8" name="cbid.network.4g.ltebands" value="32" checked="checked" /><label for="cbid.network.4g.ltebands8">B32</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands9" name="cbid.network.4g.ltebands" value="38" checked="checked" /><label for="cbid.network.4g.ltebands9">B38</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands10" name="cbid.network.4g.ltebands" value="40" checked="checked" /><label for="cbid.network.4g.ltebands10">B40</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands11" name="cbid.network.4g.ltebands" value="41" checked="checked" /><label for="cbid.network.4g.ltebands11">B41</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands12" name="cbid.network.4g.ltebands" value="42" /><label for="cbid.network.4g.ltebands12">B42</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands13" name="cbid.network.4g.ltebands" value="43" /><label for="cbid.network.4g.ltebands13">B43</label>
+      <input type="checkbox" onclick="cbi_d_update(this.id)" onchange="cbi_d_update(this.id)" id="cbid.network.4g.ltebands14" name="cbid.network.4g.ltebands" value="71" checked="checked" /><label for="cbid.network.4g.ltebands14">B71</label>
+  </div>
+  <button type="submit" name="cbi.apply" value="1">Save &amp; Apply</button>
+</form>
