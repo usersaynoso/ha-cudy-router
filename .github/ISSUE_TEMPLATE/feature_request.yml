@@ -1,0 +1,139 @@
+name: Feature request
+description: Suggest a new feature or an improvement to the Cudy Router integration
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement.
+
+        Most new features depend on what your router exposes in its own web interface, so the more detail you can give about where the information or setting lives on the router, the faster it can be added.
+
+        If the feature needs data from your router, please attach Home Assistant diagnostics for the Cudy Router integration:
+
+        1. In Home Assistant, go to **Settings > Devices & services**.
+        2. Open the **Cudy Router** integration.
+        3. Use the three-dot menu on the Cudy Router entry.
+        4. Choose **Download diagnostics**.
+        5. Drag and drop the downloaded diagnostics file into this issue.
+
+        Please start the download from the Home Assistant menu and keep that tab open. Opening the diagnostics download URL in a new tab can fail with `401: Unauthorized`.
+
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: Briefly describe the feature you would like.
+      placeholder: Add a switch to turn the guest Wi-Fi network on and off
+    validations:
+      required: true
+
+  - type: dropdown
+    id: feature-type
+    attributes:
+      label: Type of feature
+      description: What kind of change is this?
+      options:
+        - New sensor or binary sensor
+        - New switch, button, select or number control
+        - Device tracking or connected clients
+        - New router model support
+        - Improvement to an existing entity
+        - Setup or options flow
+        - Automation, service or event
+        - Diagnostics or logging
+        - Documentation
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and why can you not do it today? Real examples from your home help a lot.
+      placeholder: I want an automation that turns off the guest network at midnight, but the integration has no control for it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: How would you like it to work in Home Assistant? Include entity names, units, states or options if you have them in mind.
+      placeholder: A switch called "Guest Wi-Fi" on the router device, on when the guest network is enabled.
+    validations:
+      required: true
+
+  - type: textarea
+    id: router-location
+    attributes:
+      label: Where it appears on the router
+      description: Where does this information or setting live in the router's web interface? Give the menu path and, if you can, the page address (for example `/cgi-bin/luci/admin/network/wireless`). Screenshots of the router page are very welcome.
+      placeholder: |
+        Menu: Wireless > Guest Wi-Fi
+        Page address: http://192.168.10.1/cgi-bin/luci/admin/network/wireless/guest
+    validations:
+      required: false
+
+  - type: input
+    id: router-model
+    attributes:
+      label: Router model and firmware
+      description: The model, hardware revision and firmware version of the router you would use this with.
+      placeholder: "WR3000 V1.0, firmware 2.3.7"
+    validations:
+      required: true
+
+  - type: input
+    id: integration-version
+    attributes:
+      label: Integration version
+      description: The Cudy Router version shown in HACS or Home Assistant.
+      placeholder: "1.3.48"
+    validations:
+      required: true
+
+  - type: input
+    id: home-assistant-version
+    attributes:
+      label: Home Assistant version
+      description: The Home Assistant Core version from Settings > About.
+      placeholder: "2026.12.1"
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you worked around this another way, for example with a REST sensor, a script or another integration?
+
+  - type: dropdown
+    id: testing
+    attributes:
+      label: Can you help test it?
+      description: New features are checked against a real router where possible.
+      options:
+        - Yes, I can test a pre-release on my router
+        - Maybe, depending on what is involved
+        - No
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I have searched the existing issues and this has not already been requested.
+          required: true
+        - label: I have attached diagnostics, or this feature does not need data from my router.
+          required: true
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add screenshots, diagnostics, links or anything else that may help.
