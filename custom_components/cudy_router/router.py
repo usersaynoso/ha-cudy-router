@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 DEFAULT_GET_TIMEOUT = 30
 DEFAULT_PAGE_TIMEOUT = 15
 DEFAULT_POST_TIMEOUT = 30
+MAX_FORM_REDIRECTS = 3
 DEFAULT_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 0.35
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
@@ -1469,11 +1470,26 @@ class CudyRouter:
         if not post_resp:
             return 0, f"Failed to submit form on {action_path}"
 
-        apply_ok, message = self._run_apply_workflow(post_resp.text, headers=headers)
+        # Some firmware (WR3000 V1.0, 2.5.41) only saves the form on POST and redirects to
+        # the page that applies it. A browser loads that page by itself, so do the same.
+        final_resp = post_resp
+        for _ in range(MAX_FORM_REDIRECTS):
+            if final_resp.status_code not in (301, 302, 303):
+                break
+            location = (getattr(final_resp, "headers", None) or {}).get("Location", "") or ""
+            step = location.split("/cgi-bin/luci/", 1)[1] if "/cgi-bin/luci/" in location else ""
+            if not step:
+                break
+            _LOGGER.debug("Form %s redirected to its apply step", _safe_request_target(self._luci_url(action_path)))
+            final_resp = self._luci_get(step, timeout=DEFAULT_POST_TIMEOUT, headers=headers)
+            if not final_resp:
+                return 0, f"Saved {action_path}, but failed to load the apply step"
+
+        apply_ok, message = self._run_apply_workflow(final_resp.text, headers=headers)
         if not apply_ok:
             return 0, message[:220]
 
-        return post_resp.status_code, message[:220]
+        return final_resp.status_code, message[:220]
 
     def _post_action_on_page(
         self,
