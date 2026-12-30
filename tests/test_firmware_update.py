@@ -45,6 +45,13 @@ def test_parser_reports_up_to_date_from_real_p5_wording() -> None:
     assert data["latest_version"]["value"] == "2.4.25-20260112-095317"
 
 
+def test_parser_reports_up_to_date_from_hungarian_wording() -> None:
+    data = parser_settings.parse_firmware_update(_checked_page("A jelenlegi verzió a legújabb."))
+
+    assert data["update_available"]["value"] is False
+    assert data["latest_version"]["value"] == data["installed_version"]["value"]
+
+
 def test_parser_reports_newer_version_named_in_the_latest_line() -> None:
     data = parser_settings.parse_firmware_update(_checked_page("New version 2.4.31-20261201-101010 is available."))
 
