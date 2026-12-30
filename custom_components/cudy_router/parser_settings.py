@@ -472,7 +472,10 @@ def parse_wireless_settings(
 
 
 _FIRMWARE_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-\d{8}-\d{6})?")
-_UP_TO_DATE_MARKERS = ("is the latest", "already the latest", "is up to date", "no new version", "no update")
+_UP_TO_DATE_MARKERS = (
+    "is the latest", "already the latest", "is up to date", "no new version", "no update",
+    # Hungarian interface: "A jelenlegi verzió a legújabb."
+    "jelenlegi verzió a legújabb")
 
 
 def _form_group_text(soup: BeautifulSoup, id_suffix: str) -> str | None:
